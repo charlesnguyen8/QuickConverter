@@ -1049,6 +1049,92 @@ process.on('beforeExit', () => {
     assert.deepStrictEqual(plain((await S.getSyncSnapshot()).chapterTimes), { n1: { n1_ch1: [6, 1], n1_ch2: [6, 2] }, n2: { n2_ch1: [6, 1] } }, 'sync summaries unchanged');
   });
 
+  // --- Tags ---
+
+  await test('tags are created with a color, reused by name, renamed and recolored', async () => {
+    const { S } = makeEnv();
+    assert(Array.isArray(S.TAG_COLORS) && S.TAG_COLORS.length >= 6, 'a palette to pick from');
+    const done = await S.createTag('  Completed ', 'emerald');
+    assert.strictEqual(done.name, 'Completed');
+    assert.strictEqual(done.color, 'emerald');
+    const again = await S.createTag('completed', 'red');
+    assert.strictEqual(again.id, done.id, 'the same name (any case) is the same tag');
+    const odd = await S.createTag('Cultivation', 'not-a-color');
+    assert(S.TAG_COLORS.includes(odd.color), 'an unknown color falls back to the palette');
+    assert.strictEqual(await S.createTag('   '), null, 'no blank tags');
+    assert.deepStrictEqual(plain((await S.getTags()).map((t) => t.name)), ['Completed', 'Cultivation'], 'in creation order');
+
+    const renamed = await S.renameTag(odd.id, ' Xianxia ');
+    assert.strictEqual(renamed.name, 'Xianxia');
+    assert(renamed.updatedAt >= odd.updatedAt);
+    assert.strictEqual(await S.renameTag(odd.id, 'COMPLETED'), null, "cannot take another tag's name");
+    assert.strictEqual(await S.renameTag(odd.id, ''), null);
+    assert.strictEqual((await S.recolorTag(odd.id, 'violet')).color, 'violet');
+    assert.strictEqual(await S.recolorTag(odd.id, 'nope'), null);
+    assert.deepStrictEqual(plain((await S.getTags()).map((t) => [t.name, t.color])), [['Completed', 'emerald'], ['Xianxia', 'violet']]);
+  });
+
+  await test('a book keeps its tags, without duplicates or unknown tags', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    const a = await S.createTag('A');
+    const b = await S.createTag('B');
+    const before = (await S.getNovelById('n1')).updatedAt || 0;
+    const book = await S.setNovelTags('n1', [b.id, a.id, b.id, 'tag_gone']);
+    assert.deepStrictEqual(plain(book.tags), [b.id, a.id]);
+    const stored = await S.getNovelById('n1');
+    assert.deepStrictEqual(plain(stored.tags), [b.id, a.id]);
+    assert(stored.updatedAt >= before, 'the book counts as changed, so sync carries it');
+    assert.strictEqual(await S.setNovelTags('missing', [a.id]), null);
+  });
+
+  await test('a tag can be added to or removed from several books at once', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await S.addNovel({ id: 'n2', title: 'Two', slug: 'two' });
+    await S.addNovel({ id: 'n3', title: 'Three', slug: 'three' });
+    const a = await S.createTag('A');
+    const b = await S.createTag('B');
+    await S.setNovelTags('n1', [b.id]);
+    assert.strictEqual(await S.addTagToNovels(a.id, ['n1', 'n2', 'missing']), 2);
+    assert.deepStrictEqual(plain((await S.getNovelById('n1')).tags), [b.id, a.id], "added after the book's own tags");
+    assert.deepStrictEqual(plain((await S.getNovelById('n2')).tags), [a.id]);
+    assert.strictEqual(await S.addTagToNovels(a.id, ['n1']), 0, 'already there: nothing changes');
+    assert.strictEqual(await S.addTagToNovels('tag_gone', ['n3']), 0, 'unknown tags are not added');
+    assert.strictEqual(await S.removeTagFromNovels(a.id, ['n1', 'n2', 'n3']), 2);
+    assert.deepStrictEqual(plain((await S.getNovelById('n1')).tags), [b.id]);
+    assert.deepStrictEqual(plain((await S.getNovelById('n2')).tags), []);
+  });
+
+  await test('deleting a tag takes it off every book', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await S.addNovel({ id: 'n2', title: 'Two', slug: 'two' });
+    const a = await S.createTag('A');
+    const b = await S.createTag('B');
+    await S.setNovelTags('n1', [a.id, b.id]);
+    await S.setNovelTags('n2', [a.id]);
+    assert.strictEqual(await S.deleteTag(a.id), 2, 'says how many books lost it');
+    assert.deepStrictEqual(plain((await S.getTags()).map((t) => t.id)), [b.id]);
+    assert.deepStrictEqual(plain((await S.getNovelById('n1')).tags), [b.id]);
+    assert.deepStrictEqual(plain((await S.getNovelById('n2')).tags), []);
+    assert.strictEqual(await S.deleteTag('tag_gone'), 0);
+  });
+
+  await test("a backup carries tags and the books' tags, and restoring it brings them back", async () => {
+    const first = makeEnv();
+    await first.S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    const tag = await first.S.createTag('Favourite', 'pink');
+    await first.S.setNovelTags('n1', [tag.id]);
+    const backup = await first.S.exportAll();
+    assert.deepStrictEqual(plain(backup.tags.map((t) => [t.id, t.name, t.color])), [[tag.id, 'Favourite', 'pink']]);
+    const second = makeEnv();
+    await second.S.createTag('Will be replaced');
+    await second.S.importAll(plain(backup), { replace: true });
+    assert.deepStrictEqual(plain((await second.S.getTags()).map((t) => [t.id, t.name])), [[tag.id, 'Favourite']]);
+    assert.deepStrictEqual(plain((await second.S.getNovelById('n1')).tags), [tag.id]);
+  });
+
   console.log(`--- Library Sync Test Suite: ${passed}/${passed + failed} passed ---`);
   if (failed > 0) {
     console.error('Library Sync Test Suite FAILED');

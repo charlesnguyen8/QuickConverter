@@ -2,9 +2,11 @@
 // Capable of storing full novel chapter texts and translation data without quota limits
 
 const DB_NAME = 'QuickConverterDB';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const SYNC_STATE_STORE = 'syncState';
 const COMMON_STORE = 'commonLists';
+const TAG_STORE = 'tags';
+const TAG_COLORS = ['slate', 'red', 'orange', 'amber', 'emerald', 'teal', 'sky', 'indigo', 'violet', 'pink'];
 
 const BACKUP_FORMAT = 'quickconverter-backup';
 const BACKUP_VERSION = 1;
@@ -94,6 +96,10 @@ function openDatabase() {
 
       if (!db.objectStoreNames.contains(COMMON_STORE)) {
         db.createObjectStore(COMMON_STORE, { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains(TAG_STORE)) {
+        db.createObjectStore(TAG_STORE, { keyPath: 'id' });
       }
     };
 
@@ -299,6 +305,10 @@ function commonKind(kind) {
 
 function sameTerm(a, b) {
   return commonKind(a.kind) === commonKind(b.kind) && String(a.translation || '').trim() === String(b.translation || '').trim();
+}
+
+function tagKey(name) {
+  return String(name || '').trim().toLowerCase();
 }
 
 function newEntryId(prefix) {
@@ -1099,6 +1109,120 @@ const StorageService = {
 
   async getCommonLists() {
     return this._readCommonLists();
+  },
+
+  TAG_COLORS,
+
+  async getTags() {
+    const db = await openDatabase();
+    if (!hasStore(db, TAG_STORE)) return [];
+    const tags = await getAllFromStore(db, TAG_STORE);
+    return tags.filter((t) => t && t.id).sort((a, b) => (syncTime(a.createdAt) - syncTime(b.createdAt)) || (a.id < b.id ? -1 : 1));
+  },
+
+  async _putTag(tag) {
+    const db = await openDatabase();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(TAG_STORE, 'readwrite');
+      tx.objectStore(TAG_STORE).put(tag);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    this._libraryChanged('tags');
+    return tag;
+  },
+
+  async createTag(name, color) {
+    const clean = String(name || '').trim();
+    const db = await openDatabase();
+    if (!clean || !hasStore(db, TAG_STORE)) return null;
+    const tags = await this.getTags();
+    const existing = tags.find((t) => tagKey(t.name) === tagKey(clean));
+    if (existing) return existing;
+    const latest = tags.reduce((max, t) => Math.max(max, syncTime(t.createdAt)), 0);
+    const now = Math.max(Date.now(), latest + 1);
+    const pick = TAG_COLORS.indexOf(color) !== -1 ? color : TAG_COLORS[tags.length % TAG_COLORS.length];
+    return this._putTag({ id: newEntryId('tag'), name: clean, color: pick, createdAt: now, updatedAt: now });
+  },
+
+  async renameTag(tagId, name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    const tags = await this.getTags();
+    const tag = tags.find((t) => t.id === tagId);
+    if (!tag) return null;
+    if (tags.some((t) => t.id !== tagId && tagKey(t.name) === tagKey(clean))) return null;
+    if (tag.name === clean) return tag;
+    return this._putTag({ ...tag, name: clean, updatedAt: Math.max(Date.now(), syncTime(tag.updatedAt) + 1) });
+  },
+
+  async recolorTag(tagId, color) {
+    if (TAG_COLORS.indexOf(color) === -1) return null;
+    const tag = (await this.getTags()).find((t) => t.id === tagId);
+    if (!tag) return null;
+    if (tag.color === color) return tag;
+    return this._putTag({ ...tag, color, updatedAt: Math.max(Date.now(), syncTime(tag.updatedAt) + 1) });
+  },
+
+  // Rewrites the tags of the given books in one transaction; `change` gets a book's tag ids and
+  // returns the new ones. Returns how many books changed.
+  async _changeNovelTags(novelIds, change) {
+    const ids = Array.from(new Set((novelIds || []).filter(Boolean)));
+    if (ids.length === 0) return 0;
+    const db = await openDatabase();
+    const changed = await new Promise((resolve, reject) => {
+      const tx = db.transaction('novels', 'readwrite');
+      const store = tx.objectStore('novels');
+      let count = 0;
+      const now = Date.now();
+      ids.forEach((id) => {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          const novel = request.result;
+          if (!novel || isListRecord(novel)) return;
+          const before = Array.isArray(novel.tags) ? novel.tags : [];
+          const after = change(before);
+          if (after.length === before.length && after.every((t, i) => t === before[i])) return;
+          store.put({ ...novel, tags: after, updatedAt: now });
+          count++;
+        };
+      });
+      tx.oncomplete = () => resolve(count);
+      tx.onerror = () => reject(tx.error);
+    });
+    if (changed > 0) this._libraryChanged('novel');
+    return changed;
+  },
+
+  async setNovelTags(novelId, tagIds) {
+    const known = new Set((await this.getTags()).map((t) => t.id));
+    const tags = Array.from(new Set((tagIds || []).filter((id) => known.has(id))));
+    return this.updateNovel(novelId, { tags });
+  },
+
+  async addTagToNovels(tagId, novelIds) {
+    if (!(await this.getTags()).some((t) => t.id === tagId)) return 0;
+    return this._changeNovelTags(novelIds, (tags) => (tags.indexOf(tagId) === -1 ? [...tags, tagId] : tags));
+  },
+
+  async removeTagFromNovels(tagId, novelIds) {
+    return this._changeNovelTags(novelIds, (tags) => tags.filter((t) => t !== tagId));
+  },
+
+  async deleteTag(tagId) {
+    const db = await openDatabase();
+    if (!tagId || !hasStore(db, TAG_STORE)) return 0;
+    if (!(await this.getTags()).some((t) => t.id === tagId)) return 0;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(TAG_STORE, 'readwrite');
+      tx.objectStore(TAG_STORE).delete(tagId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    const holders = (await this._novelRecords()).filter((n) => Array.isArray(n.tags) && n.tags.indexOf(tagId) !== -1).map((n) => n.id);
+    const changed = await this.removeTagFromNovels(tagId, holders);
+    this._libraryChanged('tags');
+    return changed;
   },
 
   async _getCommonList(listId) {
@@ -2793,6 +2917,7 @@ const StorageService = {
       exportedAt: new Date().toISOString(),
       novels,
       commonLists: await this._readCommonLists(),
+      tags: await this.getTags(),
       preferences,
       deleted: this._readSyncDeleted()
     };
@@ -2843,6 +2968,17 @@ const StorageService = {
         const store = tx.objectStore(COMMON_STORE);
         if (replace) store.clear();
         data.commonLists.filter((l) => l && l.id).forEach((list) => store.put(list));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    if (Array.isArray(data.tags) && hasStore(db, TAG_STORE)) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(TAG_STORE, 'readwrite');
+        const store = tx.objectStore(TAG_STORE);
+        if (replace) store.clear();
+        data.tags.filter((t) => t && t.id).forEach((tag) => store.put(tag));
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
