@@ -11,7 +11,7 @@ const read = (...p) => fs.readFileSync(path.join(repoRoot, ...p), 'utf8');
 // one has finished), even when they come from different contexts sharing the database.
 function makeDatabase() {
   const stores = { novels: {}, chapters: {}, syncState: {}, commonLists: {} };
-  const reads = { chapterGetAll: 0, chapterGet: 0 };
+  const reads = { chapterGetAll: 0, chapterGet: 0, chapterCursor: 0, novelGetAll: 0 };
   const copy = (value) => JSON.parse(JSON.stringify(value));
   const request = (result) => {
     const req = { result, onsuccess: null, onerror: null };
@@ -29,6 +29,7 @@ function makeDatabase() {
   const store = (name, run) => ({
     getAll: () => answer(run, () => {
       if (name === 'chapters') reads.chapterGetAll++;
+      if (name === 'novels') reads.novelGetAll++;
       return Object.values(stores[name]).map(copy);
     }),
     get: (id) => answer(run, () => {
@@ -38,6 +39,21 @@ function makeDatabase() {
     put: (record) => { const saved = copy(record); run(() => { stores[name][saved.id] = saved; }); },
     delete: (id) => run(() => { delete stores[name][id]; }),
     clear: () => run(() => { stores[name] = {}; }),
+    openCursor: () => {
+      const req = { onsuccess: null, onerror: null };
+      run(() => {
+        if (name === 'chapters') reads.chapterCursor++;
+        const records = Object.values(stores[name]).map(copy);
+        let i = 0;
+        const step = () => setTimeout(() => {
+          if (!req.onsuccess) return;
+          const record = records[i];
+          req.onsuccess({ target: { result: record ? { value: record, continue: () => { i++; step(); } } : null } });
+        }, 0);
+        step();
+      });
+      return req;
+    },
     index: (field) => ({
       openCursor: (range) => {
         const req = { onsuccess: null };

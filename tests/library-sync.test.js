@@ -996,6 +996,59 @@ process.on('beforeExit', () => {
     assert.deepStrictEqual(plain((await second.S.getCommonLists()).map((l) => [l.id, l.name, l.entries[0].translation])), [[list.id, 'Mine', 'Trương Cáp']]);
   });
 
+  await test('the library reads the books once and splits off the recycle bin', async () => {
+    const { S, stores, reads } = makeEnv();
+    stores.novels.n1 = { id: 'n1', title: 'One', slug: 'one', createdAt: 1 };
+    stores.novels.n2 = { id: 'n2', title: 'Two', slug: 'two', createdAt: 2, deletedAt: Date.now() };
+    stores.novels.n3 = { id: 'n3', title: 'Three', slug: 'three', createdAt: 3 };
+    reads.novelGetAll = 0;
+    const { novels, bin } = await S.getLibraryNovels();
+    assert.strictEqual(reads.novelGetAll, 1, 'one read of the books');
+    assert.deepStrictEqual(plain(novels.map((n) => n.id)), ['n1', 'n3']);
+    assert.deepStrictEqual(plain(bin.map((n) => n.id)), ['n2']);
+  });
+
+  await test('each book keeps its saved count and size, so the library reads no chapter text', async () => {
+    const { S, reads } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await S.saveChapter({ novelId: 'n1', chapterNumber: 1, title: 'x', rawText: 'ab' });
+    await S.saveChapter({ novelId: 'n1', chapterNumber: 2, title: 'x', rawText: 'abcd' });
+    await S.updateChapter('n1', 1, { rawText: 'abcdef' });
+    await S.deleteChapter('n1', 2);
+    await S.applySync({ novels: [], chapters: [chapter('n1', 7, 77)], deleteNovels: [], deleteChapters: [], preferences: {} }, null);
+    const synced = (await S.getChaptersByIds(['n1_ch7']))[0];
+    const syncedBytes = (synced.rawText || '').length * 2 + (synced.originalRawText || '').length * 2 + (synced.title || '').length * 2 + 256;
+    reads.chapterGetAll = 0;
+    reads.chapterGet = 0;
+    reads.chapterCursor = 0;
+    const usage = await S.getDiskUsage();
+    assert.deepStrictEqual({ getAll: reads.chapterGetAll, get: reads.chapterGet, cursor: reads.chapterCursor }, { getAll: 0, get: 0, cursor: 0 }, 'no chapter read');
+    const bytes = 270 + syncedBytes;
+    assert.deepStrictEqual(plain(usage.novelStats), { n1: { downloadedCount: 2, bytes, formattedSize: `${bytes} B` } }, 'save, update, delete and sync keep it current');
+    assert.strictEqual(usage.totalDownloadedChapters, 2);
+    assert.strictEqual(usage.contentBytes, bytes);
+  });
+
+  await test('a library from before saved sizes gets them built in one pass, once', async () => {
+    const { S, stores, reads } = makeEnv();
+    stores.novels.n1 = { id: 'n1', title: 'One', slug: 'one' };
+    stores.novels.n2 = { id: 'n2', title: 'Two', slug: 'two' };
+    stores.syncState.n1 = { id: 'n1', chapters: { n1_ch1: [6, 1], n1_ch2: [6, 2] } };
+    stores.chapters.n1_ch1 = { id: 'n1_ch1', novelId: 'n1', chapterNumber: 1, title: 'x', rawText: 'ab', updatedAt: 6 };
+    stores.chapters.n1_ch2 = { id: 'n1_ch2', novelId: 'n1', chapterNumber: 2, title: 'x', rawText: 'ab', updatedAt: 6 };
+    stores.chapters.n2_ch1 = { id: 'n2_ch1', novelId: 'n2', chapterNumber: 1, title: 'x', rawText: 'ab', originalRawText: 'cd', updatedAt: 6 };
+    reads.chapterGetAll = 0;
+    const expected = {
+      n1: { downloadedCount: 2, bytes: 524, formattedSize: '524 B' },
+      n2: { downloadedCount: 1, bytes: 266, formattedSize: '266 B' }
+    };
+    assert.deepStrictEqual(plain((await S.getDiskUsage()).novelStats), expected);
+    assert.strictEqual(reads.chapterGetAll, 1, 'one full read to build them');
+    assert.deepStrictEqual(plain((await S.getDiskUsage()).novelStats), expected);
+    assert.strictEqual(reads.chapterGetAll, 1, 'never again');
+    assert.deepStrictEqual(plain((await S.getSyncSnapshot()).chapterTimes), { n1: { n1_ch1: [6, 1], n1_ch2: [6, 2] }, n2: { n2_ch1: [6, 1] } }, 'sync summaries unchanged');
+  });
+
   console.log(`--- Library Sync Test Suite: ${passed}/${passed + failed} passed ---`);
   if (failed > 0) {
     console.error('Library Sync Test Suite FAILED');

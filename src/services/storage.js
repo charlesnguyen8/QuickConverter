@@ -123,6 +123,18 @@ function hasStore(db, name) {
   return !!(db && db.objectStoreNames && typeof db.objectStoreNames.contains === 'function' && db.objectStoreNames.contains(name));
 }
 
+function chapterBytes(ch) {
+  let bytes = 256;
+  if (ch && typeof ch.rawText === 'string') bytes += ch.rawText.length * 2;
+  if (ch && typeof ch.originalRawText === 'string') bytes += ch.originalRawText.length * 2;
+  if (ch && typeof ch.title === 'string') bytes += ch.title.length * 2;
+  return bytes;
+}
+
+function summaryEntry(ch) {
+  return [Number(ch.updatedAt) || 0, Number(ch.chapterNumber)];
+}
+
 function getAllFromStore(db, storeName) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly');
@@ -639,6 +651,14 @@ const StorageService = {
 
   async getManagedNovels() {
     return (await this._novelRecords()).filter((n) => !n.deletedAt);
+  },
+
+  async getLibraryNovels() {
+    const records = await this._novelRecords();
+    return {
+      novels: records.filter((n) => !n.deletedAt),
+      bin: records.filter((n) => n.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt)
+    };
   },
 
   async _novelRecords() {
@@ -2027,6 +2047,49 @@ const StorageService = {
    * Retrieves overall disk and IndexedDB storage usage for saved chapters.
    * @returns {Promise<{ bytes: number, contentBytes: number, formatted: string, quotaBytes: number|null, formattedQuota: string|null, percentOfQuota: string|null, totalDownloadedChapters: number, novelBytesMap: object }>}
    */
+  async _chapterSizes() {
+    const out = { contentBytes: 0, totalChapters: 0, novelBytesMap: {}, novelCountMap: {} };
+    const add = (novelId, bytes) => {
+      const nid = novelId || 'unknown';
+      out.totalChapters++;
+      out.contentBytes += bytes;
+      out.novelBytesMap[nid] = (out.novelBytesMap[nid] || 0) + bytes;
+      out.novelCountMap[nid] = (out.novelCountMap[nid] || 0) + 1;
+    };
+    const db = await openDatabase();
+    if (!hasStore(db, SYNC_STATE_STORE)) {
+      (await getAllFromStore(db, 'chapters')).forEach((c) => add(c && c.novelId, chapterBytes(c)));
+      return out;
+    }
+    const [summaries, novels] = await Promise.all([getAllFromStore(db, SYNC_STATE_STORE), getAllFromStore(db, 'novels')]);
+    const byId = new Map(summaries.filter((r) => r && r.id).map((r) => [r.id, r]));
+    const complete = (r) => !!(r && r.sizes && Object.keys(r.chapters || {}).every((id) => Number.isFinite(r.sizes[id])));
+    const stale = novels.filter((n) => n && n.id && !isListRecord(n) && !complete(byId.get(n.id))).map((n) => n.id);
+    if (stale.length > 0) {
+      const built = new Map(stale.map((id) => [id, { id, chapters: {}, sizes: {} }]));
+      (await getAllFromStore(db, 'chapters')).forEach((c) => {
+        const record = c && built.get(c.novelId);
+        if (!record) return;
+        record.chapters[c.id] = summaryEntry(c);
+        record.sizes[c.id] = chapterBytes(c);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(SYNC_STATE_STORE, 'readwrite');
+          const store = tx.objectStore(SYNC_STATE_STORE);
+          built.forEach((record) => store.put(record));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {}
+      built.forEach((record, id) => byId.set(id, record));
+    }
+    byId.forEach((record, novelId) => {
+      Object.keys(record.chapters || {}).forEach((id) => add(novelId, Number(record.sizes && record.sizes[id]) || 0));
+    });
+    return out;
+  },
+
   async getDiskUsage() {
     let quota = null;
     let usageBytes = null;
@@ -2045,36 +2108,7 @@ const StorageService = {
       }
     }
 
-    const db = await openDatabase();
-    let contentBytes = 0;
-    let totalChapters = 0;
-    const novelBytesMap = {};
-
-    await new Promise((resolve) => {
-      const tx = db.transaction('chapters', 'readonly');
-      const store = tx.objectStore('chapters');
-      const req = store.openCursor();
-      req.onsuccess = (e) => {
-        const cursor = e.target.result;
-        if (cursor) {
-          totalChapters++;
-          const ch = cursor.value;
-          let chBytes = 0;
-          if (typeof ch.rawText === 'string') chBytes += ch.rawText.length * 2;
-          if (typeof ch.originalRawText === 'string') chBytes += ch.originalRawText.length * 2;
-          if (typeof ch.title === 'string') chBytes += ch.title.length * 2;
-          chBytes += 256;
-
-          contentBytes += chBytes;
-          const nid = ch.novelId || 'unknown';
-          novelBytesMap[nid] = (novelBytesMap[nid] || 0) + chBytes;
-          cursor.continue();
-        } else {
-          resolve();
-        }
-      };
-      req.onerror = () => resolve();
-    });
+    const { contentBytes, totalChapters, novelBytesMap, novelCountMap } = await this._chapterSizes();
 
     const effectiveBytes = (estimateSuccess && usageBytes !== null) ? usageBytes : contentBytes;
 
@@ -2086,7 +2120,12 @@ const StorageService = {
       formattedQuota: quota ? this.formatBytes(quota) : null,
       percentOfQuota: (quota && quota > 0) ? ((effectiveBytes / quota) * 100).toFixed(2) : null,
       totalDownloadedChapters: totalChapters,
-      novelBytesMap
+      novelBytesMap,
+      novelStats: Object.fromEntries(Object.keys(novelBytesMap).map((nid) => [nid, {
+        downloadedCount: novelCountMap[nid],
+        bytes: novelBytesMap[nid],
+        formattedSize: this.formatBytes(novelBytesMap[nid])
+      }]))
     };
   },
 
@@ -2560,11 +2599,18 @@ const StorageService = {
           }
           const request = store.get(novelId);
           request.onsuccess = () => {
-            const record = request.result || { id: novelId, chapters: {} };
+            const record = request.result || { id: novelId, chapters: {}, sizes: {} };
             const chapters = { ...(record.chapters || {}) };
-            change.put.forEach((c) => { chapters[c.id] = [Number(c.updatedAt) || 0, Number(c.chapterNumber)]; });
-            change.remove.forEach((id) => { delete chapters[id]; });
-            store.put({ id: novelId, chapters });
+            const sizes = { ...(record.sizes || {}) };
+            change.put.forEach((c) => {
+              chapters[c.id] = summaryEntry(c);
+              sizes[c.id] = chapterBytes(c);
+            });
+            change.remove.forEach((id) => {
+              delete chapters[id];
+              delete sizes[id];
+            });
+            store.put({ ...record, id: novelId, chapters, sizes });
           };
         });
         tx.oncomplete = () => resolve();
@@ -2603,15 +2649,18 @@ const StorageService = {
     if (missing.length > 0) {
       const chapters = await getAllFromStore(db, 'chapters');
       const built = new Map(missing.map((novel) => [novel.id, {}]));
+      const sizes = new Map(missing.map((novel) => [novel.id, {}]));
       chapters.forEach((c) => {
         const book = c && built.get(c.novelId);
-        if (book) book[c.id] = [Number(c.updatedAt) || 0, Number(c.chapterNumber)];
+        if (!book) return;
+        book[c.id] = summaryEntry(c);
+        sizes.get(c.novelId)[c.id] = chapterBytes(c);
       });
       try {
         await new Promise((resolve, reject) => {
           const tx = db.transaction(SYNC_STATE_STORE, 'readwrite');
           const store = tx.objectStore(SYNC_STATE_STORE);
-          built.forEach((times, novelId) => store.put({ id: novelId, chapters: times }));
+          built.forEach((times, novelId) => store.put({ id: novelId, chapters: times, sizes: sizes.get(novelId) }));
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
         });

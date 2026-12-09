@@ -1276,6 +1276,43 @@ async function testAsync(name, fn) {
     assert(buttonTag(render(h(libraryMod.default)), 'library-view-list'), 'the library shows the switch');
   });
 
+  await testAsync('the library shows its books before counting saved chapters, in one pass', async () => {
+    const { loadLibrary } = libraryMod;
+    let releaseUsage;
+    const calls = [];
+    const storage = {
+      getLibraryNovels: async () => ({ novels: [{ id: 'n1', totalChapters: 10 }], bin: [{ id: 'b1' }, { id: 'b2' }] }),
+      getDiskUsage: () => new Promise((resolve) => {
+        releaseUsage = () => resolve({ formatted: '1 KB', novelStats: { n1: { downloadedCount: 3, bytes: 900, formattedSize: '900 B' } } });
+      }),
+      purgeRecycleBin: async () => { calls.push('purge'); return ['b2']; },
+      getRecycleBin: async () => { calls.push('bin read'); return []; },
+      getManagedNovels: async () => { calls.push('books read again'); return []; },
+      getNovelDownloadStats: async () => { calls.push('per-book read'); return {}; }
+    };
+    const seen = [];
+    const done = loadLibrary(storage, {
+      onNovels: (rows) => seen.push(['novels', rows]),
+      onUsage: (disk) => seen.push(['usage', disk]),
+      onBinCount: (n) => seen.push(['bin', n])
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const first = seen.find(([kind]) => kind === 'novels');
+    assert(first, 'books are shown while chapters are still being counted');
+    assert.strictEqual(first[1][0].novel.id, 'n1');
+    assert.strictEqual(first[1][0].stats.downloadedCount, 0, 'counts not known yet');
+    assert(seen.some(([kind, n]) => kind === 'bin' && n === 2), 'bin count from the same read');
+    releaseUsage();
+    await done;
+    const last = seen.filter(([kind]) => kind === 'novels').pop();
+    assert.strictEqual(last[1][0].stats.downloadedCount, 3, 'counts filled in');
+    assert.strictEqual(last[1][0].stats.formattedSize, '900 B');
+    assert.strictEqual(last[1][0].stats.totalChapters, 10);
+    assert(seen.some(([kind, d]) => kind === 'usage' && d.formatted === '1 KB'), 'disk usage shown');
+    assert(seen.some(([kind, n]) => kind === 'bin' && n === 1), 'expired books leave the bin count');
+    assert.deepStrictEqual(calls, ['purge'], 'no per-book chapter reads and no second read of the books');
+  });
+
   test('the library remembers the chosen view, and falls back to cards', () => {
     const { readLibraryViewMode, saveLibraryViewMode } = libraryMod;
     const store = {};

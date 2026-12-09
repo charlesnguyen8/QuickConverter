@@ -174,6 +174,55 @@ export function DeleteNovelDialog({ novel, onConfirm, onCancel }) {
   );
 }
 
+function rowsWithStats(list, usage) {
+  const byNovel = (usage && usage.novelStats) || {};
+  return list.map((novel) => {
+    const totalChapters = novel.totalChapters || 100;
+    const found = byNovel[novel.id];
+    const stats = found
+      ? { ...found, totalChapters }
+      : { downloadedCount: 0, bytes: 0, formattedSize: '0 B', totalChapters };
+    return { novel, stats };
+  });
+}
+
+export async function loadLibrary(storage, { onNovels, onUsage, onBinCount }) {
+  let list = [];
+  let bin = [];
+  try {
+    ({ novels: list, bin } = await storage.getLibraryNovels());
+  } catch (err) {
+    console.error('Error loading library:', err);
+    onNovels([]);
+    return;
+  }
+  onNovels(rowsWithStats(list, null));
+  onBinCount(bin.length);
+
+  const purge = (async () => {
+    if (typeof storage.purgeRecycleBin !== 'function') return;
+    try {
+      const removed = await storage.purgeRecycleBin();
+      if (Array.isArray(removed) && removed.length) onBinCount(Math.max(0, bin.length - removed.length));
+    } catch (binErr) {
+      console.warn('Failed to check the recycle bin:', binErr);
+    }
+  })();
+
+  const usage = (async () => {
+    if (typeof storage.getDiskUsage !== 'function') return;
+    try {
+      const disk = await storage.getDiskUsage();
+      onUsage(disk);
+      onNovels(rowsWithStats(list, disk));
+    } catch (diskErr) {
+      console.warn('Failed to calculate disk usage:', diskErr);
+    }
+  })();
+
+  await Promise.all([purge, usage]);
+}
+
 export function NovelCard({ novel, stats, onDelete }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { total, percent, formattedSize } = novelProgress(novel, stats);
@@ -314,38 +363,12 @@ export default function LibraryView() {
       console.error('StorageService not available');
       return;
     }
-    try {
-      if (typeof storage.purgeRecycleBin === 'function') {
-        try {
-          await storage.purgeRecycleBin();
-          setBinCount((await storage.getRecycleBin()).length);
-        } catch (binErr) {
-          console.warn('Failed to check the recycle bin:', binErr);
-        }
-      }
-      const list = await storage.getManagedNovels();
-      let disk = null;
-      if (typeof storage.getDiskUsage === 'function') {
-        try {
-          disk = await storage.getDiskUsage();
-        } catch (diskErr) {
-          console.warn('Failed to calculate disk usage:', diskErr);
-        }
-      }
-      const enriched = await Promise.all(list.map(async (novel) => {
-        let stats = { downloadedCount: 0, formattedSize: '0 B', totalChapters: novel.totalChapters || 100 };
-        try {
-          stats = await storage.getNovelDownloadStats(novel.id, novel.totalChapters || 100);
-        } catch (e) {}
-        return { novel, stats };
-      }));
-      setNovels(enriched);
-      setDiskUsage(disk);
-    } catch (err) {
-      console.error('Error loading library:', err);
-    } finally {
-      setLoaded(true);
-    }
+    await loadLibrary(storage, {
+      onNovels: (rows) => { setNovels(rows); setLoaded(true); },
+      onUsage: setDiskUsage,
+      onBinCount: setBinCount
+    });
+    setLoaded(true);
   }, []);
 
   useEffect(() => {

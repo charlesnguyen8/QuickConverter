@@ -122,8 +122,10 @@ process.on('beforeExit', () => {
     await a.cloud.sync();
     a.reads.chapterGetAll = 0;
     a.reads.chapterGet = 0;
+    a.reads.chapterCursor = 0;
     await a.cloud.sync();
-    assert.deepStrictEqual(plain(a.reads), { chapterGetAll: 0, chapterGet: 0 }, 'nothing changed: no chapter is read');
+    const { chapterGetAll, chapterGet, chapterCursor } = a.reads;
+    assert.deepStrictEqual({ chapterGetAll, chapterGet, chapterCursor }, { chapterGetAll: 0, chapterGet: 0, chapterCursor: 0 }, 'nothing changed: no chapter is read');
     await a.S.saveChapter({ novelId: 'b1', chapterNumber: 121, title: 'One/121', rawText: 'one-121' });
     a.reads.chapterGet = 0;
     await a.cloud.sync();
