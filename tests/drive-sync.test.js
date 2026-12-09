@@ -510,6 +510,82 @@ process.on('beforeExit', () => {
     assert.deepStrictEqual(await commonTerms(a), [['From B', ['张郃=Trương Cáp:soft']]], 'A now mirrors Drive');
   });
 
+  const tagNames = async (device) => plain((await device.S.getTags()).map((t) => [t.name, t.color]).sort());
+
+  await test('tags travel in the index and reach the other device with the books carrying them', async () => {
+    const { drive, a, b } = await twoSyncedDevices();
+    const tag = await a.S.createTag('Favourite', 'pink');
+    await a.S.setNovelTags('b1', [tag.id]);
+    await a.cloud.sync();
+    assert.deepStrictEqual(plain(drive.content(INDEX).tags.map((t) => t.name)), ['Favourite'], 'the index holds the tags');
+    assert(!drive.names().some((n) => /tag/i.test(n)), 'no separate tag files');
+    await b.cloud.sync();
+    assert.deepStrictEqual(await tagNames(b), [['Favourite', 'pink']]);
+    assert.deepStrictEqual(plain((await b.S.getNovelById('b1')).tags), [tag.id]);
+    const from = drive.log.length;
+    await b.cloud.sync();
+    assert.deepStrictEqual(transfers(drive, from), [`download ${INDEX}`], 'nothing moves once both have them');
+  });
+
+  await test('tag edits on both devices between syncs: the newer edit of each tag wins', async () => {
+    const { a, b } = await twoSyncedDevices();
+    const x = await a.S.createTag('X', 'red');
+    const y = await a.S.createTag('Y', 'red');
+    await a.cloud.sync();
+    await b.cloud.sync();
+    await wait(5);
+    await a.S.renameTag(x.id, 'X from A');
+    await wait(5);
+    await b.S.renameTag(x.id, 'X from B');
+    await b.S.recolorTag(y.id, 'teal');
+    await a.cloud.sync();
+    await b.cloud.sync();
+    await a.cloud.sync();
+    for (const [label, device] of [['A', a], ['B', b]]) {
+      assert.deepStrictEqual(await tagNames(device), [['X from B', 'red'], ['Y', 'teal']], label);
+    }
+  });
+
+  await test('a tag deleted on one device is deleted on the other', async () => {
+    const { drive, a, b } = await twoSyncedDevices();
+    const keep = await a.S.createTag('Keep');
+    const gone = await a.S.createTag('Gone');
+    await a.S.setNovelTags('b1', [keep.id, gone.id]);
+    await a.cloud.sync();
+    await b.cloud.sync();
+    await wait(5);
+    await b.S.deleteTag(gone.id);
+    await b.cloud.sync();
+    assert(drive.content(INDEX).deleted.tags[gone.id], 'deletion marker in the index');
+    await a.cloud.sync();
+    assert.deepStrictEqual(plain((await a.S.getTags()).map((t) => t.id)), [keep.id]);
+    assert.deepStrictEqual(plain((await a.S.getNovelById('b1')).tags), [keep.id], 'and off the book');
+  });
+
+  await test('the same tag made on both devices before a sync becomes one tag', async () => {
+    const { a, b } = await twoSyncedDevices();
+    await a.S.createTag('Completed', 'emerald');
+    await b.S.createTag('completed', 'emerald');
+    await a.cloud.sync();
+    await b.cloud.sync();
+    await a.cloud.sync();
+    assert.strictEqual((await a.S.getTags()).length, 1);
+    assert.strictEqual((await b.S.getTags()).length, 1);
+  });
+
+  await test('Replace Drive copy and Replace this device carry tags', async () => {
+    const { drive, a, b } = await twoSyncedDevices();
+    await a.S.createTag('Only on A');
+    await a.cloud.sync();
+    await b.cloud.sync();
+    await b.S.deleteTag((await b.S.getTags())[0].id);
+    const mine = await b.S.createTag('From B', 'violet');
+    await b.cloud.backup();
+    assert.deepStrictEqual(plain(drive.content(INDEX).tags.map((t) => t.id)), [mine.id], 'Drive now mirrors B');
+    await a.cloud.restore();
+    assert.deepStrictEqual(await tagNames(a), [['From B', 'violet']], 'A now mirrors Drive');
+  });
+
   console.log(`--- Drive Sync Test Suite: ${passed}/${passed + failed} passed ---`);
   if (failed > 0) {
     console.error('Drive Sync Test Suite FAILED');

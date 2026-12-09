@@ -105,7 +105,7 @@ process.on('beforeExit', () => {
     const exported = await S.exportAll();
     const book = exported.novels.find((b) => b.id === 'n1');
     assert.strictEqual(book.listsUpdatedAt.namelist, stores.novels['namelist::n1'].updatedAt, 'exported with each list\'s time');
-    assert.deepStrictEqual(plain(exported.deleted), { novels: {}, chapters: {}, names: {}, common: { lists: {}, entries: {} } }, 'and the deletion markers');
+    assert.deepStrictEqual(plain(exported.deleted), { novels: {}, chapters: {}, names: {}, common: { lists: {}, entries: {} }, tags: {} }, 'and the deletion markers');
   });
 
   await test('deleting a book or a chapter leaves a marker that sync carries to other devices', async () => {
@@ -420,7 +420,7 @@ process.on('beforeExit', () => {
     const local = library({ novels: [novel('n1', 10)], chapters: [chapter('n1', 1, 10)] });
     const { library: merged, apply } = S.mergeLibraries(local, null);
     assert.deepStrictEqual(plain(merged.novels.map((b) => b.id)), ['n1']);
-    assert.deepStrictEqual(plain(apply), { novels: [], chapters: [], deleteNovels: [], deleteChapters: [], preferences: {}, commonLists: [], deleteCommonLists: [] });
+    assert.deepStrictEqual(plain(apply), { novels: [], chapters: [], deleteNovels: [], deleteChapters: [], preferences: {}, commonLists: [], deleteCommonLists: [], tags: [], deleteTags: [] });
   });
 
   await test('books and chapters from either device end up on both', () => {
@@ -618,7 +618,7 @@ process.on('beforeExit', () => {
     assert.strictEqual(stores.novels.gone, undefined);
     assert.strictEqual(stores.chapters.gone_ch1, undefined);
     assert.strictEqual(ls.quickconverter_reader_theme, 'sepia');
-    assert.deepStrictEqual(plain((await S.exportAll()).deleted), { novels: { gone: 99 }, chapters: {}, names: {}, common: { lists: {}, entries: {} } }, 'markers kept for the next sync');
+    assert.deepStrictEqual(plain((await S.exportAll()).deleted), { novels: { gone: 99 }, chapters: {}, names: {}, common: { lists: {}, entries: {} }, tags: {} }, 'markers kept for the next sync');
     assert(stores.novels.n1, 'untouched books stay');
   });
 
@@ -1133,6 +1133,40 @@ process.on('beforeExit', () => {
     await second.S.importAll(plain(backup), { replace: true });
     assert.deepStrictEqual(plain((await second.S.getTags()).map((t) => [t.id, t.name])), [[tag.id, 'Favourite']]);
     assert.deepStrictEqual(plain((await second.S.getNovelById('n1')).tags), [tag.id]);
+  });
+
+  await test('the same tag name made on two devices gets the same id', async () => {
+    const one = makeEnv();
+    const two = makeEnv();
+    const a = await one.S.createTag('Completed');
+    const b = await two.S.createTag(' completed ');
+    assert.strictEqual(a.id, b.id);
+    await one.S.renameTag(a.id, 'Finished');
+    const again = await one.S.createTag('Completed');
+    assert.notStrictEqual(again.id, a.id, 'a new tag when the id is taken by a renamed one');
+  });
+
+  await test('deleting a tag leaves a deletion marker for sync', async () => {
+    const { S } = makeEnv();
+    const tag = await S.createTag('Gone');
+    await S.deleteTag(tag.id);
+    const backup = await S.exportAll();
+    assert(Number.isFinite(backup.deleted.tags[tag.id]), 'marker kept');
+  });
+
+  await test('merging libraries keeps the newer copy of each tag, and deletion markers win over older copies', async () => {
+    const { S } = makeEnv();
+    const t = (id, name, updatedAt) => ({ id, name, color: 'sky', createdAt: 1, updatedAt });
+    const local = library({ tags: [t('t1', 'Old', 10), t('t2', 'Mine', 5), t('t4', 'Stale', 5)], deleted: { novels: {}, chapters: {}, tags: { t5: 30 } } });
+    const remote = library({ tags: [t('t1', 'New', 20), t('t3', 'Theirs', 7), t('t5', 'Revived?', 20), t('t6', 'Revived', 40)], deleted: { novels: {}, chapters: {}, tags: { t4: 9, t6: 35 } } });
+    const { library: merged, apply } = S.mergeLibraries(local, remote);
+    assert.deepStrictEqual(plain(merged.tags.map((x) => [x.id, x.name]).sort()), [['t1', 'New'], ['t2', 'Mine'], ['t3', 'Theirs'], ['t6', 'Revived']]);
+    assert.deepStrictEqual(plain(apply.tags.map((x) => x.id).sort()), ['t1', 't3', 't6'], 'what this device writes');
+    assert.deepStrictEqual(plain(apply.deleteTags), ['t4'], 'what this device deletes');
+    assert.strictEqual(merged.deleted.tags.t6, undefined, 'a newer tag clears its marker');
+    assert.strictEqual(merged.deleted.tags.t5, 30);
+    await S.applySync(apply, merged.deleted);
+    assert.deepStrictEqual(plain((await S.getTags()).map((x) => [x.id, x.name]).sort()), [['t1', 'New'], ['t3', 'Theirs'], ['t6', 'Revived']]);
   });
 
   console.log(`--- Library Sync Test Suite: ${passed}/${passed + failed} passed ---`);

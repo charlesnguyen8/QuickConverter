@@ -126,6 +126,7 @@
   // qc-names-<id>-<kind>.json   one name list (namelist, locked, soft)
   // qc-chapters-<id>-<n>.json   chapters n*50 .. n*50+49
   // qc-common-<id>.json         one common list (the index lists them under commonLists)
+  //                             tags travel inside the index (tags)
   //
   // A sync transfers only the pieces whose fingerprint differs; the reading position travels in
   // the index.
@@ -175,12 +176,12 @@
     const common = d.common && typeof d.common === 'object' ? d.common : {};
     const commonEntries = {};
     Object.entries(common.entries || {}).forEach(([listId, ids]) => { commonEntries[listId] = { ...(ids || {}) }; });
-    return { novels: { ...(d.novels || {}) }, chapters: { ...(d.chapters || {}) }, names, common: { lists: { ...(common.lists || {}) }, entries: commonEntries } };
+    return { novels: { ...(d.novels || {}) }, chapters: { ...(d.chapters || {}) }, names, common: { lists: { ...(common.lists || {}) }, entries: commonEntries }, tags: { ...(d.tags || {}) } };
   }
 
   function mergeDeleted(target, source) {
     const later = (a, b) => Math.max(Number(a) || 0, Number(b) || 0);
-    ['novels', 'chapters'].forEach((kind) => {
+    ['novels', 'chapters', 'tags'].forEach((kind) => {
       Object.entries(source[kind]).forEach(([id, time]) => { target[kind][id] = later(target[kind][id], time); });
     });
     Object.entries(source.names).forEach(([novelId, kinds]) => {
@@ -270,8 +271,12 @@
     return { format: SYNC_FORMAT, version: SYNC_VERSION, ...content };
   }
 
-  function indexPayload(books, deleted, preferences, commonLists) {
-    return { format: SYNC_FORMAT, version: SYNC_VERSION, updatedAt: new Date().toISOString(), books, deleted, preferences, commonLists: commonLists || {} };
+  function indexPayload(books, deleted, preferences, commonLists, tags) {
+    return { format: SYNC_FORMAT, version: SYNC_VERSION, updatedAt: new Date().toISOString(), books, deleted, preferences, commonLists: commonLists || {}, tags: tags || [] };
+  }
+
+  function sortedTags(tags) {
+    return (tags || []).filter((t) => t && t.id).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
   function fileIdByName(files) {
@@ -378,7 +383,7 @@
       const stale = (isPieceFile(file.name) && !keep.has(file.name)) || file.name.indexOf(BOOK_PREFIX) === 0;
       if (stale) await deleteFile(file.id);
     }
-    await writeFile(INDEX_FILENAME, indexPayload(books, normalizeDeleted(payload.deleted), payload.preferences || {}, commonLists), indexFile && indexFile.id);
+    await writeFile(INDEX_FILENAME, indexPayload(books, normalizeDeleted(payload.deleted), payload.preferences || {}, commonLists, sortedTags(payload.tags)), indexFile && indexFile.id);
 
     const uploadedAt = new Date().toISOString();
     storage.setPreference(LAST_BACKUP_KEY, uploadedAt);
@@ -418,7 +423,7 @@
         novels.push(book.novel);
         book.chapters.forEach((c) => chapters.push(c));
       }
-      library = { format: 'quickconverter-backup', version: 1, novels, chapters, preferences: index.preferences || {}, commonLists: await downloadCommonLists(index) };
+      library = { format: 'quickconverter-backup', version: 1, novels, chapters, preferences: index.preferences || {}, commonLists: await downloadCommonLists(index), tags: Array.isArray(index.tags) ? index.tags : [] };
     }
     const result = await storage.importAll(library, { replace: true });
     if (typeof storage.applySync === 'function') {
@@ -441,7 +446,7 @@
     const books = await writeAllBooks(library, files);
     const commonLists = await writeAllCommonLists(library.commonLists, files);
     for (const file of staleFiles) await deleteFile(file.id);
-    await writeFile(INDEX_FILENAME, indexPayload(books, normalizeDeleted(library.deleted), library.preferences || {}, commonLists), indexFile && indexFile.id);
+    await writeFile(INDEX_FILENAME, indexPayload(books, normalizeDeleted(library.deleted), library.preferences || {}, commonLists, sortedTags(library.tags)), indexFile && indexFile.id);
     const received = { novels: 0, chapters: 0, deleted: 0 };
     countReceived(received, apply);
     return { received, novels: Object.keys(books).length, chapters: (library.chapters || []).length };
@@ -589,7 +594,7 @@
       snapshot.novels.forEach((novel) => {
         books.set(novel.id, { novel, times: snapshot.chapterTimes[novel.id] || {}, load: (ids) => storage.getChaptersByIds(ids) });
       });
-      return { books, preferences: snapshot.preferences || {}, deleted: snapshot.deleted, commonLists: snapshot.commonLists || [] };
+      return { books, preferences: snapshot.preferences || {}, deleted: snapshot.deleted, commonLists: snapshot.commonLists || [], tags: snapshot.tags || [] };
     }
     const local = await storage.exportAll();
     const books = new Map();
@@ -599,7 +604,7 @@
       book.chapters.forEach((c) => { times[c.id] = [Number(c.updatedAt) || 0, Number(c.chapterNumber)]; });
       books.set(novelId, { novel: book.novel, times, load: async (ids) => ids.map((cid) => byId.get(cid)).filter(Boolean) });
     });
-    return { books, preferences: local.preferences || {}, deleted: local.deleted, commonLists: local.commonLists || [] };
+    return { books, preferences: local.preferences || {}, deleted: local.deleted, commonLists: local.commonLists || [], tags: local.tags || [] };
   }
 
   // Two-way sync with the Drive copy: only pieces that differ are transferred, and on this device
@@ -650,6 +655,15 @@
         if (listEntry) commonLists[listId] = listEntry;
       }
 
+      const remoteTags = Array.isArray(index.tags) ? index.tags : [];
+      const tagMerge = storage.mergeLibraries(
+        { novels: [], chapters: [], tags: local.tags || [], preferences: {}, deleted: state.deleted },
+        { novels: [], chapters: [], tags: remoteTags, preferences: {}, deleted: state.deleted }
+      );
+      await storage.applySync(tagMerge.apply, null);
+      state.deleted = normalizeDeleted(tagMerge.library.deleted);
+      const tags = sortedTags(tagMerge.library.tags);
+
       const remotePrefs = index.preferences || {};
       const fill = {};
       Object.keys(remotePrefs).forEach((key) => {
@@ -658,9 +672,9 @@
       await storage.applySync({ novels: [], chapters: [], deleteNovels: [], deleteChapters: [], preferences: fill }, state.deleted, { keepSince: startedAt });
       const preferences = { ...local.preferences, ...remotePrefs };
 
-      const before = stableJson({ books: remoteBooks, deleted: remoteDeleted, preferences: remotePrefs, commonLists: remoteCommon });
-      const after = stableJson({ books, deleted: state.deleted, preferences, commonLists });
-      if (before !== after) await updateFile(indexFile.id, indexPayload(books, state.deleted, preferences, commonLists));
+      const before = stableJson({ books: remoteBooks, deleted: remoteDeleted, preferences: remotePrefs, commonLists: remoteCommon, tags: remoteTags });
+      const after = stableJson({ books, deleted: state.deleted, preferences, commonLists, tags });
+      if (before !== after) await updateFile(indexFile.id, indexPayload(books, state.deleted, preferences, commonLists, tags));
       outcome = { received: state.received, novels: Object.keys(books).length, chapters: chapterCount };
     }
 

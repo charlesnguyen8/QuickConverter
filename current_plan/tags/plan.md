@@ -1,6 +1,6 @@
 # Novel tags
 
-**Status: phase 1 done (storage), not yet committed.**
+**Status: phase 1 done (storage, 6ec48dd); phase 2 done (Drive sync), not yet committed.**
 
 The owner creates their own tags (e.g. "Cultivation", "Completed", "Dropped"), each with a
 color, and puts them on books. The library can filter, group and search by tag.
@@ -21,8 +21,11 @@ color, and puts them on books. The library can filter, group and search by tag.
 - Names are unique ignoring case and surrounding spaces; creating an existing name reuses it.
 - Deleting a tag removes it from every book and leaves a deletion marker, so sync removes it on
   other devices too (same approach as common lists).
-- Drive sync: tag definitions travel in one small file; merges go tag by tag, the newer
-  `updatedAt` wins, deletion markers win over older edits.
+- Drive sync: tag definitions travel inside the index file (`tags`), deletion markers in
+  `deleted.tags`; merges go tag by tag, the newer `updatedAt` wins, deletion markers win over
+  older edits.
+- A tag's id comes from its name, so the same tag made on two devices before a sync becomes
+  one tag (a name whose id is taken by a renamed tag gets a random id).
 
 ## Library
 

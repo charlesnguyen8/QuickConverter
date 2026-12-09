@@ -272,7 +272,8 @@ function syncLibraryParts(data) {
     chapters: data && Array.isArray(data.chapters) ? data.chapters.filter((c) => c && c.id) : [],
     preferences: data && data.preferences && typeof data.preferences === 'object' ? data.preferences : {},
     commonLists: data && Array.isArray(data.commonLists) ? data.commonLists.filter((l) => l && l.id) : [],
-    deleted: { novels: { ...(deleted.novels || {}) }, chapters: { ...(deleted.chapters || {}) }, names: copyNameMarkers(deleted.names), common: copyCommonMarkers(deleted.common) }
+    tags: data && Array.isArray(data.tags) ? data.tags.filter((t) => t && t.id) : [],
+    deleted: { novels: { ...(deleted.novels || {}) }, chapters: { ...(deleted.chapters || {}) }, tags: { ...(deleted.tags || {}) }, names: copyNameMarkers(deleted.names), common: copyCommonMarkers(deleted.common) }
   };
 }
 
@@ -309,6 +310,16 @@ function sameTerm(a, b) {
 
 function tagKey(name) {
   return String(name || '').trim().toLowerCase();
+}
+
+function tagIdFor(name) {
+  const text = tagKey(name);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `tag-${hash.toString(36)}`;
 }
 
 function newEntryId(prefix) {
@@ -1142,7 +1153,9 @@ const StorageService = {
     const latest = tags.reduce((max, t) => Math.max(max, syncTime(t.createdAt)), 0);
     const now = Math.max(Date.now(), latest + 1);
     const pick = TAG_COLORS.indexOf(color) !== -1 ? color : TAG_COLORS[tags.length % TAG_COLORS.length];
-    return this._putTag({ id: newEntryId('tag'), name: clean, color: pick, createdAt: now, updatedAt: now });
+    const natural = tagIdFor(clean);
+    const id = tags.some((t) => t.id === natural) ? newEntryId('tag') : natural;
+    return this._putTag({ id, name: clean, color: pick, createdAt: now, updatedAt: now });
   },
 
   async renameTag(tagId, name) {
@@ -1219,6 +1232,9 @@ const StorageService = {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+    const deleted = this._readSyncDeleted();
+    deleted.tags[tagId] = Date.now();
+    this._writeSyncDeleted(deleted);
     const holders = (await this._novelRecords()).filter((n) => Array.isArray(n.tags) && n.tags.indexOf(tagId) !== -1).map((n) => n.id);
     const changed = await this.removeTagFromNovels(tagId, holders);
     this._libraryChanged('tags');
@@ -2652,17 +2668,18 @@ const StorageService = {
         novels: parsed && parsed.novels && typeof parsed.novels === 'object' ? parsed.novels : {},
         chapters: parsed && parsed.chapters && typeof parsed.chapters === 'object' ? parsed.chapters : {},
         names: parsed && parsed.names && typeof parsed.names === 'object' ? parsed.names : {},
-        common: copyCommonMarkers(parsed && parsed.common)
+        common: copyCommonMarkers(parsed && parsed.common),
+        tags: parsed && parsed.tags && typeof parsed.tags === 'object' ? parsed.tags : {}
       };
     } catch (e) {
-      return { novels: {}, chapters: {}, names: {}, common: copyCommonMarkers(null) };
+      return { novels: {}, chapters: {}, names: {}, common: copyCommonMarkers(null), tags: {} };
     }
   },
 
   // The synced markers plus the ones this device made since the sync started.
   _keepNewerMarkers(deleted, since) {
     const current = this._readSyncDeleted();
-    const out = { novels: { ...((deleted && deleted.novels) || {}) }, chapters: { ...((deleted && deleted.chapters) || {}) }, names: copyNameMarkers(deleted && deleted.names), common: copyCommonMarkers(deleted && deleted.common) };
+    const out = { novels: { ...((deleted && deleted.novels) || {}) }, chapters: { ...((deleted && deleted.chapters) || {}) }, tags: { ...((deleted && deleted.tags) || {}) }, names: copyNameMarkers(deleted && deleted.names), common: copyCommonMarkers(deleted && deleted.common) };
     const newer = (time) => syncTime(time) >= since;
     const recentCommon = copyCommonMarkers(null);
     Object.entries(current.common.lists).forEach(([id, time]) => { if (newer(time)) recentCommon.lists[id] = time; });
@@ -2672,7 +2689,7 @@ const StorageService = {
       });
     });
     mergeCommonMarkers(out.common, recentCommon);
-    ['novels', 'chapters'].forEach((kind) => {
+    ['novels', 'chapters', 'tags'].forEach((kind) => {
       Object.entries(current[kind] || {}).forEach(([id, time]) => {
         if (newer(time)) out[kind][id] = Math.max(syncTime(out[kind][id]), syncTime(time));
       });
@@ -2695,7 +2712,8 @@ const StorageService = {
       novels: (deleted && deleted.novels) || {},
       chapters: (deleted && deleted.chapters) || {},
       names: (deleted && deleted.names) || {},
-      common: copyCommonMarkers(deleted && deleted.common)
+      common: copyCommonMarkers(deleted && deleted.common),
+      tags: (deleted && deleted.tags) || {}
     }));
   },
 
@@ -3007,7 +3025,7 @@ const StorageService = {
   // ones are filled in). Returns the merged library and the changes to write on this device.
   mergeLibraries(localData, remoteData) {
     const local = syncLibraryParts(localData);
-    const apply = { novels: [], chapters: [], deleteNovels: [], deleteChapters: [], preferences: {}, commonLists: [], deleteCommonLists: [] };
+    const apply = { novels: [], chapters: [], deleteNovels: [], deleteChapters: [], preferences: {}, commonLists: [], deleteCommonLists: [], tags: [], deleteTags: [] };
     const libraryOf = (parts) => ({
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
@@ -3015,14 +3033,15 @@ const StorageService = {
       novels: parts.novels,
       chapters: parts.chapters,
       commonLists: parts.commonLists,
+      tags: parts.tags,
       preferences: parts.preferences,
       deleted: parts.deleted
     });
     if (!remoteData) return { library: libraryOf(local), apply };
     const remote = syncLibraryParts(remoteData);
 
-    const deleted = { novels: { ...local.deleted.novels }, chapters: { ...local.deleted.chapters }, names: copyNameMarkers(local.deleted.names), common: copyCommonMarkers(local.deleted.common) };
-    ['novels', 'chapters'].forEach((kind) => {
+    const deleted = { novels: { ...local.deleted.novels }, chapters: { ...local.deleted.chapters }, tags: { ...local.deleted.tags }, names: copyNameMarkers(local.deleted.names), common: copyCommonMarkers(local.deleted.common) };
+    ['novels', 'chapters', 'tags'].forEach((kind) => {
       Object.keys(remote.deleted[kind]).forEach((id) => {
         deleted[kind][id] = Math.max(syncTime(deleted[kind][id]), syncTime(remote.deleted[kind][id]));
       });
@@ -3099,9 +3118,26 @@ const StorageService = {
       if (!mine || stableJson(mine) !== stableJson(merged)) apply.commonLists.push(merged);
     });
 
+    const localTags = byId(local.tags);
+    const remoteTags = byId(remote.tags);
+    const tags = [];
+    idsOf(local.tags, remote.tags).forEach((id) => {
+      const mine = localTags.get(id);
+      const theirs = remoteTags.get(id);
+      const merged = !mine ? theirs : !theirs ? mine : (syncTime(theirs.updatedAt) > syncTime(mine.updatedAt) ? theirs : mine);
+      const marker = deleted.tags[id];
+      if (marker !== undefined && syncTime(marker) >= syncTime(merged.updatedAt)) {
+        if (mine) apply.deleteTags.push(id);
+        return;
+      }
+      if (marker !== undefined) delete deleted.tags[id];
+      tags.push(merged);
+      if (!mine || stableJson(mine) !== stableJson(merged)) apply.tags.push(merged);
+    });
+
     apply.nameMarkers = copyNameMarkers(deleted.names);
     apply.commonMarkers = copyCommonMarkers(deleted.common);
-    return { library: libraryOf({ novels, chapters, commonLists, preferences, deleted }), apply };
+    return { library: libraryOf({ novels, chapters, commonLists, tags, preferences, deleted }), apply };
   },
 
   // Writes a merge's changes on this device, keeping each record's time so it does not look
@@ -3160,6 +3196,18 @@ const StorageService = {
           };
         });
         dropCommon.forEach((id) => store.delete(id));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    const putTags = changes.tags || [];
+    const dropTags = changes.deleteTags || [];
+    if ((putTags.length > 0 || dropTags.length > 0) && hasStore(db, TAG_STORE)) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(TAG_STORE, 'readwrite');
+        const store = tx.objectStore(TAG_STORE);
+        putTags.forEach((tag) => store.put(tag));
+        dropTags.forEach((id) => store.delete(id));
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
