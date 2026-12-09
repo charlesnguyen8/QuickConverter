@@ -2313,6 +2313,82 @@ async function testAsync(name, fn) {
     assert(app.includes('id="view-novel"'), 'expected novel view');
   });
 
+  // --- Tags ---
+
+  const tagsMod = await loadComponent('components/react/shared/Tags.jsx');
+  const tagRows = [
+    { id: 't1', name: 'Completed', color: 'emerald' },
+    { id: 't2', name: 'Cultivation', color: 'violet' },
+    { id: 't3', name: 'Dropped', color: 'red' }
+  ];
+  const tagButton = (html, id) => (html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>[\\s\\S]*?</button>`)) || [''])[0];
+  const tagOpen = (html, id) => (html.match(new RegExp(`<(?:button|input)[^>]*id="${id}"[^>]*>`)) || [''])[0];
+
+  test('every tag color storage offers has a chip style', () => {
+    const storageSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'services', 'storage.js'), 'utf8');
+    const colors = JSON.parse(storageSrc.match(/const TAG_COLORS = (\[[^\]]*\]);/)[1].replace(/'/g, '"'));
+    assert.deepStrictEqual(Object.keys(tagsMod.TAG_STYLES), colors);
+  });
+
+  test('a book shows its tags as colored chips in its own order, skipping deleted tags', () => {
+    const { TagChips } = tagsMod;
+    const html = render(h(TagChips, { tagIds: ['t2', 'gone', 't1'], tags: tagRows }));
+    assert(html.indexOf('Cultivation') !== -1 && html.indexOf('Cultivation') < html.indexOf('Completed'), 'book order');
+    assert(!html.includes('gone'), 'unknown tag skipped');
+    assert(html.includes(tagsMod.TAG_STYLES.violet.chip.split(' ')[0]), 'colored');
+    assert.strictEqual(render(h(TagChips, { tagIds: ['gone'], tags: tagRows })), '', 'nothing when no known tags');
+    assert.strictEqual(render(h(TagChips, { tagIds: undefined, tags: tagRows })), '');
+  });
+
+  test('the novel page Tags row shows the chips and an Edit tags button', () => {
+    const { NovelTagsRow } = tagsMod;
+    const html = render(h(NovelTagsRow, { novel: { id: 'n1', tags: ['t1'] }, tags: tagRows, onEdit() {} }));
+    assert(/id="novel-tags"/.test(html) && html.includes('Completed'));
+    const edit = tagButton(html, 'novel-tags-edit');
+    assert(edit && /min-h-10/.test(edit), 'tappable Edit tags');
+    const empty = render(h(NovelTagsRow, { novel: { id: 'n1' }, tags: tagRows, onEdit() {} }));
+    assert(empty.includes('No tags yet') && tagButton(empty, 'novel-tags-edit'), 'empty state still offers Edit tags');
+  });
+
+  test('the tag picker lists every tag with a tappable tick, and makes new tags with a chosen color', () => {
+    const { TagPicker, TAG_STYLES } = tagsMod;
+    const html = render(h(TagPicker, { title: 'Tags for Book One', tags: tagRows, selected: ['t2'], usage: { t1: 3 }, onToggle() {}, onCreate() {}, onRename() {}, onRecolor() {}, onDelete() {}, onClose() {} }));
+    assert(/id="tag-picker"/.test(html) && /role="dialog"/.test(html) && html.includes('Tags for Book One'));
+    const on = tagOpen(html, 'tag-option-t2');
+    const off = tagOpen(html, 'tag-option-t1');
+    assert(/aria-pressed="true"/.test(on) && /aria-pressed="false"/.test(off), 'ticks follow the book');
+    assert(/min-h-10/.test(on), 'tappable');
+    assert(tagOpen(html, 'tag-edit-t1') && /min-w-10/.test(tagOpen(html, 'tag-edit-t1')), 'each tag can be edited');
+    assert(tagOpen(html, 'tag-new-name'), 'name field for a new tag');
+    Object.keys(TAG_STYLES).forEach((color) => assert(tagOpen(html, `tag-new-color-${color}`), `swatch ${color}`));
+    assert(/\sdisabled=""/.test(tagOpen(html, 'tag-create')), 'Add is off until a name is typed');
+    assert(tagButton(html, 'tag-picker-done'), 'Done');
+    const none = render(h(TagPicker, { title: 'x', tags: [], selected: [], onToggle() {}, onCreate() {}, onRename() {}, onRecolor() {}, onDelete() {}, onClose() {} }));
+    assert(none.includes('No tags yet'), 'explains when there are no tags');
+  });
+
+  test('editing a tag offers rename, recolor and delete, and deleting says how many books have it', () => {
+    const { TagEditForm, TAG_STYLES } = tagsMod;
+    const tag = tagRows[0];
+    const html = render(h(TagEditForm, { tag, uses: 3, confirming: false, onSave() {}, onRecolor() {}, onAskDelete() {}, onDelete() {}, onCancel() {} }));
+    assert(/value="Completed"/.test(tagOpen(html, 'tag-rename-input')), 'name prefilled');
+    Object.keys(TAG_STYLES).forEach((color) => assert(tagOpen(html, `tag-color-${tag.id}-${color}`), `swatch ${color}`));
+    assert(/aria-pressed="true"/.test(tagOpen(html, `tag-color-${tag.id}-emerald`)), 'current color marked');
+    assert(tagButton(html, `tag-save-${tag.id}`) && tagButton(html, `tag-delete-${tag.id}`));
+    assert(!/id="tag-delete-confirm"/.test(html), 'delete asks first');
+    const asking = render(h(TagEditForm, { tag, uses: 3, confirming: true, onSave() {}, onRecolor() {}, onAskDelete() {}, onDelete() {}, onCancel() {} }));
+    const confirm = tagButton(asking, 'tag-delete-confirm');
+    assert(confirm && /min-h-10/.test(confirm), 'confirm button');
+    assert(/3 books/.test(asking), 'says how many books have it');
+  });
+
+  test('the library ⋮ menu offers Edit tags', () => {
+    const { NovelCardMenu } = libraryMod;
+    const html = render(h(NovelCardMenu, { novel: { id: 'n1', title: 'Book' }, onDelete() {}, onEditTags() {}, onClose() {} }));
+    const item = tagButton(html, 'novel-tags-n1');
+    assert(item && /role="menuitem"/.test(item) && item.includes('Edit tags') && /min-h-10/.test(item));
+  });
+
   for (const line of results) console.log(line);
   console.log(`--- React Component Render Test Suite: ${results.length - failures}/${results.length} passed ---`);
 

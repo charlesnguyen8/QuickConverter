@@ -9,6 +9,7 @@ import { ConversionModeToggle } from './ConversionModeToggle.jsx';
 import { useQueueChooser } from '../shared/ChooseQueueDialog.jsx';
 import { activeTaskIds, chapterFinished } from '../shared/queueActive.js';
 import SourceSwitchDialog, { SourceSwitchList } from './SourceSwitch.jsx';
+import NovelTagsDialog, { NovelTagsRow, useTags } from '../shared/Tags.jsx';
 
 const COOLDOWN_IDS = {
   toggle: 'novel-cooldown-toggle',
@@ -52,6 +53,8 @@ export default function NovelApp() {
   const [stats, setStats] = useState(null);
   const [nameListCount, setNameListCount] = useState(0);
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [tags, reloadTags] = useTags();
   const panelRef = useRef(null);
 
   useEffect(() => {
@@ -332,6 +335,8 @@ export default function NovelApp() {
 
         <NovelHero novel={novel} />
 
+        {novel ? <NovelTagsRow novel={novel} tags={tags} onEdit={() => setTagsOpen(true)} /> : null}
+
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">
             <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
@@ -420,6 +425,13 @@ export default function NovelApp() {
 
       <NameListDrawer />
       {queueDialog}
+      {tagsOpen && novel ? (
+        <NovelTagsDialog
+          novel={novel}
+          onChanged={(updated) => { setNovel(updated); reloadTags(); }}
+          onClose={() => { setTagsOpen(false); reloadTags(); }}
+        />
+      ) : null}
       {switchOpen && novel ? (
         <SourceSwitchDialog
           novel={novel}

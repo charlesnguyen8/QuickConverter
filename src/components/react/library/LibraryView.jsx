@@ -4,6 +4,7 @@ import SyncStatusBadge from '../shared/SyncStatus.jsx';
 import { coverSrc, showDefaultCover } from '../shared/novelCover.js';
 import { continueHref, lastReadLabel } from '../shared/lastRead.jsx';
 import { RecycleBinPage } from './RecycleBin.jsx';
+import NovelTagsDialog from '../shared/Tags.jsx';
 
 function SettingsLink() {
   return (
@@ -130,7 +131,7 @@ function openNovel(novel) {
   window.location.href = `novel.html?id=${encodeURIComponent(novel.id)}`;
 }
 
-export function NovelCardMenu({ novel, onDelete, onClose, placement = 'bottom-14 right-2' }) {
+export function NovelCardMenu({ novel, onDelete, onEditTags, onClose, placement = 'bottom-14 right-2' }) {
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); onClose(); }} />
@@ -139,6 +140,17 @@ export function NovelCardMenu({ novel, onDelete, onClose, placement = 'bottom-14
         className={`absolute ${placement} z-50 min-w-[10rem] rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1 flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
+        {onEditTags ? (
+          <button
+            type="button"
+            role="menuitem"
+            id={`novel-tags-${novel.id}`}
+            onClick={() => { onClose(); onEditTags(novel); }}
+            className="min-h-10 px-3 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 transition cursor-pointer"
+          >
+            Edit tags
+          </button>
+        ) : null}
         <button
           type="button"
           role="menuitem"
@@ -223,7 +235,7 @@ export async function loadLibrary(storage, { onNovels, onUsage, onBinCount }) {
   await Promise.all([purge, usage]);
 }
 
-export function NovelCard({ novel, stats, onDelete }) {
+export function NovelCard({ novel, stats, onDelete, onEditTags }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { total, percent, formattedSize } = novelProgress(novel, stats);
   const thumbnailSrc = coverSrc(novel.thumbnail);
@@ -288,12 +300,12 @@ export function NovelCard({ novel, stats, onDelete }) {
         </div>
       </div>
       <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="absolute bottom-2 right-2" />
-      {menuOpen ? <NovelCardMenu novel={novel} onDelete={onDelete || (() => {})} onClose={() => setMenuOpen(false)} /> : null}
+      {menuOpen ? <NovelCardMenu novel={novel} onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
     </div>
   );
 }
 
-export function NovelListRow({ novel, stats, onDelete }) {
+export function NovelListRow({ novel, stats, onDelete, onEditTags }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { downloaded, total, percent, formattedSize } = novelProgress(novel, stats);
   const continueLink = continueHref(novel);
@@ -343,7 +355,7 @@ export function NovelListRow({ novel, stats, onDelete }) {
         ) : null}
       </div>
       <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="flex-shrink-0 self-start" />
-      {menuOpen ? <NovelCardMenu novel={novel} placement="top-12 right-2" onDelete={onDelete || (() => {})} onClose={() => setMenuOpen(false)} /> : null}
+      {menuOpen ? <NovelCardMenu novel={novel} placement="top-12 right-2" onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
     </li>
   );
 }
@@ -354,6 +366,7 @@ export default function LibraryView() {
   const [loaded, setLoaded] = useState(false);
   const [binCount, setBinCount] = useState(0);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [tagging, setTagging] = useState(null);
   const [viewMode, setViewMode] = useState(() => readLibraryViewMode());
   const [showBin, setShowBin] = useState(() => typeof window !== 'undefined' && !!window.location && window.location.hash === '#recycle-bin');
 
@@ -474,19 +487,20 @@ export default function LibraryView() {
             {viewMode === 'list' ? (
               <ul id="library-grid" className="flex flex-col gap-2">
                 {novels.map(({ novel, stats }) => (
-                  <NovelListRow key={novel.id} novel={novel} stats={stats} onDelete={setPendingDelete} />
+                  <NovelListRow key={novel.id} novel={novel} stats={stats} onDelete={setPendingDelete} onEditTags={setTagging} />
                 ))}
               </ul>
             ) : (
               <div id="library-grid" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                 {novels.map(({ novel, stats }) => (
-                  <NovelCard key={novel.id} novel={novel} stats={stats} onDelete={setPendingDelete} />
+                  <NovelCard key={novel.id} novel={novel} stats={stats} onDelete={setPendingDelete} onEditTags={setTagging} />
                 ))}
               </div>
             )}
           </>
         )}
       </main>
+      {tagging ? <NovelTagsDialog novel={tagging} onClose={() => { setTagging(null); load(); }} /> : null}
       {pendingDelete ? <DeleteNovelDialog novel={pendingDelete} onConfirm={confirmDelete} onCancel={() => setPendingDelete(null)} /> : null}
     </>
   );

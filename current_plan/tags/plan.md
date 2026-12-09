@@ -1,6 +1,7 @@
 # Novel tags
 
-**Status: phase 1 done (storage, 6ec48dd); phase 2 done (Drive sync), not yet committed.**
+**Status: phase 1 done (storage, 6ec48dd); phase 2 done (Drive sync, 02f8127); phase 3 done
+(tag picker, novel page, library ⋮ menu), not yet committed.**
 
 The owner creates their own tags (e.g. "Cultivation", "Completed", "Dropped"), each with a
 color, and puts them on books. The library can filter, group and search by tag.
