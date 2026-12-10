@@ -1,0 +1,265 @@
+import React, { useState } from 'react';
+import { TAG_STYLES, TagPicker, useTags } from '../shared/Tags.jsx';
+
+const FILTER_KEY = 'quickconverter_library_filter';
+
+function fold(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+function tagsOf(novel) {
+  return Array.isArray(novel && novel.tags) ? novel.tags : [];
+}
+
+export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [] } = {}) {
+  const known = new Map((tags || []).map((t) => [t.id, t]));
+  const wanted = (tagIds || []).filter((id) => known.has(id));
+  const q = fold(query);
+  return (rows || []).filter(({ novel }) => {
+    const own = tagsOf(novel);
+    if (!wanted.every((id) => own.indexOf(id) !== -1)) return false;
+    if (!q) return true;
+    if (fold(novel.title).includes(q)) return true;
+    return own.some((id) => known.has(id) && fold(known.get(id).name).includes(q));
+  });
+}
+
+export function groupLibraryRows(rows, tags) {
+  const groups = (tags || []).map((tag) => ({
+    id: tag.id,
+    tag,
+    rows: (rows || []).filter(({ novel }) => tagsOf(novel).indexOf(tag.id) !== -1)
+  }));
+  const known = new Set((tags || []).map((t) => t.id));
+  groups.push({
+    id: 'untagged',
+    tag: null,
+    rows: (rows || []).filter(({ novel }) => !tagsOf(novel).some((id) => known.has(id)))
+  });
+  return groups.filter((g) => g.rows.length > 0);
+}
+
+function defaultStore() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function readLibraryFilter(store = defaultStore()) {
+  const empty = { tagIds: [], grouped: false };
+  try {
+    const raw = store ? store.getItem(FILTER_KEY) : null;
+    if (!raw) return empty;
+    const saved = JSON.parse(raw);
+    return {
+      tagIds: Array.isArray(saved.tagIds) ? saved.tagIds.filter((id) => typeof id === 'string') : [],
+      grouped: saved.grouped === true
+    };
+  } catch (e) {
+    return empty;
+  }
+}
+
+export function saveLibraryFilter(filter, store = defaultStore()) {
+  try {
+    if (store) store.setItem(FILTER_KEY, JSON.stringify({ tagIds: filter.tagIds || [], grouped: !!filter.grouped }));
+  } catch (e) {}
+}
+
+export function bulkTagState(novels) {
+  const list = novels || [];
+  const counts = new Map();
+  list.forEach((novel) => tagsOf(novel).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1)));
+  const all = [];
+  const some = [];
+  counts.forEach((n, id) => (n === list.length && list.length > 0 ? all : some).push(id));
+  return { all, some };
+}
+
+export async function applyBulkTag(storage, tag, novels) {
+  const list = novels || [];
+  const ids = list.map((n) => n.id);
+  const everyone = list.length > 0 && list.every((n) => tagsOf(n).indexOf(tag.id) !== -1);
+  if (everyone) {
+    await storage.removeTagFromNovels(tag.id, ids);
+    return 'removed';
+  }
+  await storage.addTagToNovels(tag.id, ids);
+  return 'added';
+}
+
+export function LibrarySearchBox({ value, onChange }) {
+  return (
+    <input
+      id="library-search"
+      type="search"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder="Search titles and tags"
+      aria-label="Search titles and tags"
+      className="basis-full sm:basis-0 sm:flex-1 min-w-0 min-h-10 px-3 rounded-xl bg-slate-800 border border-slate-700/80 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+    />
+  );
+}
+
+export function TagFilterBar({ tags, selected, onToggle, onClear }) {
+  if (!tags || tags.length === 0) return null;
+  const chosen = new Set(selected || []);
+  return (
+    <div id="library-tag-filter" role="group" aria-label="Filter by tag" className="flex flex-wrap items-center gap-1.5">
+      {tags.map((tag) => {
+        const on = chosen.has(tag.id);
+        const style = TAG_STYLES[tag.color] || TAG_STYLES.slate;
+        return (
+          <button
+            key={tag.id}
+            type="button"
+            id={`library-filter-${tag.id}`}
+            aria-pressed={on}
+            onClick={() => onToggle(tag)}
+            className={`inline-flex items-center gap-1 min-h-10 max-w-full px-3 rounded-full border text-xs font-semibold transition cursor-pointer ${on ? `${style.chip} ring-2 ring-white/70` : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}`}
+          >
+            <span className={`w-2.5 h-2.5 flex-shrink-0 rounded-full ${style.swatch}`} aria-hidden="true" />
+            <span className="truncate">{tag.name}</span>
+          </button>
+        );
+      })}
+      {chosen.size > 0 ? (
+        <button
+          type="button"
+          id="library-filter-clear"
+          onClick={onClear}
+          className="min-h-10 px-3 rounded-full text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+        >
+          Clear
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function LibraryGroupToggle({ grouped, onChange }) {
+  return (
+    <button
+      type="button"
+      id="library-group-tags"
+      aria-pressed={grouped}
+      title="Group books by tag"
+      onClick={() => onChange(!grouped)}
+      className={`inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border text-xs font-semibold transition cursor-pointer ${grouped ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-800 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-700'}`}
+    >
+      <span aria-hidden="true">🏷</span>
+      <span>Group</span>
+    </button>
+  );
+}
+
+export function LibrarySelectToggle({ onClick }) {
+  return (
+    <button
+      type="button"
+      id="library-select"
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border bg-slate-800 border-slate-700/80 text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-700 transition cursor-pointer"
+    >
+      Select
+    </button>
+  );
+}
+
+export function LibrarySelectBar({ count, total, allSelected, onSelectAll, onTags, onCancel }) {
+  const everything = allSelected !== undefined ? allSelected : total > 0 && count >= total;
+  return (
+    <div id="library-select-bar" className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 p-2 rounded-xl bg-slate-900/95 backdrop-blur border border-indigo-500/40 shadow-2xl">
+      <span className="text-xs font-semibold text-slate-200 px-1">{count} selected</span>
+      <div className="flex flex-wrap gap-2 ml-auto">
+        <button type="button" id="library-select-all" onClick={onSelectAll} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800 border border-slate-700 hover:bg-slate-700 transition cursor-pointer">
+          {everything ? 'Unselect all' : 'Select all'}
+        </button>
+        <button type="button" id="library-bulk-tags" onClick={onTags} disabled={count === 0} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 transition cursor-pointer">
+          🏷 Tags
+        </button>
+        <button type="button" id="library-select-cancel" onClick={onCancel} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition cursor-pointer">
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function GroupHeading({ tag, count }) {
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-bold text-slate-200">
+      {tag ? <span className={`w-3 h-3 rounded-full ${(TAG_STYLES[tag.color] || TAG_STYLES.slate).swatch}`} aria-hidden="true" /> : null}
+      <span className="truncate">{tag ? tag.name : 'No tags'}</span>
+      <span className="text-xs font-semibold text-slate-500">{count}</span>
+    </h2>
+  );
+}
+
+function withTag(novels, tagId, on) {
+  return novels.map((n) => {
+    const own = tagsOf(n).filter((id) => id !== tagId);
+    return { ...n, tags: on ? [...own, tagId] : own };
+  });
+}
+
+export function BulkTagsDialog({ novels, usage, onChanged, onClose }) {
+  const [tags, reloadTags] = useTags();
+  const [chosen, setChosen] = useState(novels || []);
+  const [error, setError] = useState('');
+  const storage = typeof window !== 'undefined' ? window.StorageService : null;
+  const { all, some } = bulkTagState(chosen);
+  const changed = () => { if (onChanged) onChanged(); };
+
+  return (
+    <TagPicker
+      title={`Tags for ${chosen.length === 1 ? '1 book' : `${chosen.length} books`}`}
+      tags={tags}
+      selected={all}
+      partial={some}
+      usage={usage}
+      error={error}
+      onToggle={async (tag) => {
+        const done = await applyBulkTag(storage, tag, chosen);
+        setChosen(withTag(chosen, tag.id, done === 'added'));
+        changed();
+      }}
+      onCreate={async (name, color) => {
+        setError('');
+        const tag = await storage.createTag(name, color);
+        if (!tag) return;
+        await reloadTags();
+        await storage.addTagToNovels(tag.id, chosen.map((n) => n.id));
+        setChosen(withTag(chosen, tag.id, true));
+        changed();
+      }}
+      onRename={async (tag, name) => {
+        const renamed = await storage.renameTag(tag.id, name);
+        setError(renamed ? '' : `There is already a tag named "${name}".`);
+        reloadTags();
+        changed();
+      }}
+      onRecolor={async (tag, color) => {
+        await storage.recolorTag(tag.id, color);
+        reloadTags();
+        changed();
+      }}
+      onDelete={async (tag) => {
+        await storage.deleteTag(tag.id);
+        await reloadTags();
+        setChosen(withTag(chosen, tag.id, false));
+        changed();
+      }}
+      onClose={onClose}
+    />
+  );
+}

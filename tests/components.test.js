@@ -2389,6 +2389,120 @@ async function testAsync(name, fn) {
     assert(item && /role="menuitem"/.test(item) && item.includes('Edit tags') && /min-h-10/.test(item));
   });
 
+  const filtersMod = await loadComponent('components/react/library/LibraryFilters.jsx');
+  const bookRow = (id, title, tags) => ({ novel: { id, title, tags }, stats: {} });
+  const shelf = [
+    bookRow('a', 'Đấu Phá Thương Khung', ['t2', 't1']),
+    bookRow('b', 'Martial Peak', ['t2']),
+    bookRow('c', 'Lord of the Mysteries', []),
+    bookRow('d', 'Reverend Insanity', ['t3'])
+  ];
+  const ids = (rows) => rows.map((r) => r.novel.id);
+
+  test('library search matches titles and tag names, ignoring case and Vietnamese accents', () => {
+    const { filterLibraryRows } = filtersMod;
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: 'dau pha', tagIds: [], tags: tagRows })), ['a']);
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: 'PEAK', tagIds: [], tags: tagRows })), ['b']);
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: 'cultiv', tagIds: [], tags: tagRows })), ['a', 'b'], 'tag names match');
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: '  ', tagIds: [], tags: tagRows })), ['a', 'b', 'c', 'd'], 'blank search keeps all');
+  });
+
+  test('the tag filter keeps books that have all chosen tags, together with the search', () => {
+    const { filterLibraryRows } = filtersMod;
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: '', tagIds: ['t2'], tags: tagRows })), ['a', 'b']);
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: '', tagIds: ['t2', 't1'], tags: tagRows })), ['a'], 'all of them');
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: 'martial', tagIds: ['t2'], tags: tagRows })), ['b']);
+    assert.deepStrictEqual(ids(filterLibraryRows(shelf, { query: '', tagIds: ['t2', 'gone'], tags: tagRows })), ['a', 'b'], 'a deleted tag in the filter is ignored');
+  });
+
+  test('group by tag makes one section per tag in tag order, then No tags, skipping empty ones', () => {
+    const { groupLibraryRows } = filtersMod;
+    const groups = groupLibraryRows(shelf, tagRows);
+    assert.deepStrictEqual(groups.map((g) => g.id), ['t1', 't2', 't3', 'untagged']);
+    assert.deepStrictEqual(groups.map((g) => ids(g.rows)), [['a'], ['a', 'b'], ['d'], ['c']], 'a book with two tags shows in both');
+    assert.strictEqual(groups[0].tag.name, 'Completed');
+    assert.strictEqual(groups[3].tag, null);
+    assert.deepStrictEqual(groupLibraryRows([shelf[1]], tagRows).map((g) => g.id), ['t2'], 'empty sections left out');
+  });
+
+  test('the tag filter and grouping are remembered per device, and survive bad saved data', () => {
+    const { readLibraryFilter, saveLibraryFilter } = filtersMod;
+    const mem = {};
+    const store = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+    assert.deepStrictEqual(readLibraryFilter(store), { tagIds: [], grouped: false });
+    saveLibraryFilter({ tagIds: ['t1', 't2'], grouped: true }, store);
+    assert.deepStrictEqual(readLibraryFilter(store), { tagIds: ['t1', 't2'], grouped: true });
+    Object.keys(mem).forEach((k) => { mem[k] = '{oops'; });
+    assert.deepStrictEqual(readLibraryFilter(store), { tagIds: [], grouped: false });
+    assert.deepStrictEqual(readLibraryFilter(null), { tagIds: [], grouped: false });
+  });
+
+  test('the library has a search box, a tag filter bar with Clear, and a Group by tag toggle', () => {
+    const { LibrarySearchBox, TagFilterBar, LibraryGroupToggle } = filtersMod;
+    const search = render(h(LibrarySearchBox, { value: 'peak', onChange() {} }));
+    assert(/value="peak"/.test(tagOpen(search, 'library-search')) && /min-h-10/.test(tagOpen(search, 'library-search')));
+    const bar = render(h(TagFilterBar, { tags: tagRows, selected: ['t2'], onToggle() {}, onClear() {} }));
+    assert(/id="library-tag-filter"/.test(bar));
+    assert(/aria-pressed="true"/.test(tagOpen(bar, 'library-filter-t2')) && /aria-pressed="false"/.test(tagOpen(bar, 'library-filter-t1')));
+    assert(/min-h-10/.test(tagOpen(bar, 'library-filter-t1')), 'tappable');
+    assert(tagButton(bar, 'library-filter-clear'), 'Clear when something is chosen');
+    assert(!/library-filter-clear/.test(render(h(TagFilterBar, { tags: tagRows, selected: [], onToggle() {}, onClear() {} }))), 'no Clear when nothing is chosen');
+    assert.strictEqual(render(h(TagFilterBar, { tags: [], selected: [], onToggle() {}, onClear() {} })), '', 'no bar without tags');
+    const group = tagButton(render(h(LibraryGroupToggle, { grouped: true, onChange() {} })), 'library-group-tags');
+    assert(/aria-pressed="true"/.test(group) && /min-h-10/.test(group));
+  });
+
+  test('library cards and list rows show the book tags as chips', () => {
+    const { NovelCard, NovelListRow } = libraryMod;
+    const novel = { id: 'n1', title: 'Book', tags: ['t2'] };
+    assert(render(h(NovelCard, { novel, stats: {}, tags: tagRows })).includes('Cultivation'));
+    assert(render(h(NovelListRow, { novel, stats: {}, tags: tagRows })).includes('Cultivation'));
+  });
+
+  test('in Select mode a book shows a tick instead of its menu', () => {
+    const { NovelCard, NovelListRow } = libraryMod;
+    const novel = { id: 'n1', title: 'Book', tags: [] };
+    [NovelCard, NovelListRow].forEach((View) => {
+      const on = render(h(View, { novel, stats: {}, tags: tagRows, selecting: true, selected: true, onSelect() {} }));
+      assert(/id="novel-select-n1"[^>]*aria-checked="true"|aria-checked="true"[^>]*id="novel-select-n1"/.test(on), 'ticked');
+      assert(!/id="novel-menu-n1"/.test(on), 'no menu while selecting');
+      const off = render(h(View, { novel, stats: {}, tags: tagRows, selecting: true, selected: false, onSelect() {} }));
+      assert(/aria-checked="false"/.test(off));
+      assert(/id="novel-menu-n1"/.test(render(h(View, { novel, stats: {}, tags: tagRows }))), 'menu outside Select');
+    });
+  });
+
+  test('the selection bar shows the count with Select all, Tags and Cancel', () => {
+    const { LibrarySelectBar } = filtersMod;
+    const html = render(h(LibrarySelectBar, { count: 2, total: 4, onSelectAll() {}, onTags() {}, onCancel() {} }));
+    assert(/id="library-select-bar"/.test(html) && html.includes('2 selected'));
+    ['library-select-all', 'library-bulk-tags', 'library-select-cancel'].forEach((id) => assert(/min-h-10/.test(tagButton(html, id)), id));
+    assert(!/\sdisabled=""/.test(tagOpen(html, 'library-bulk-tags')));
+    assert(/\sdisabled=""/.test(tagOpen(render(h(LibrarySelectBar, { count: 0, total: 4, onSelectAll() {}, onTags() {}, onCancel() {} })), 'library-bulk-tags')), 'Tags off with nothing selected');
+  });
+
+  await testAsync('bulk tagging ticks tags every chosen book has, marks tags only some have, and toggles for all', async () => {
+    const { bulkTagState, applyBulkTag } = filtersMod;
+    const chosen = [shelf[0].novel, shelf[1].novel];
+    assert.deepStrictEqual(bulkTagState(chosen), { all: ['t2'], some: ['t1'] });
+    assert.deepStrictEqual(bulkTagState([shelf[0].novel, shelf[3].novel]), { all: [], some: ['t2', 't1', 't3'] });
+    const calls = [];
+    const fakeStorage = {
+      addTagToNovels: async (tagId, novelIds) => { calls.push(['add', tagId, novelIds]); return novelIds.length; },
+      removeTagFromNovels: async (tagId, novelIds) => { calls.push(['remove', tagId, novelIds]); return novelIds.length; }
+    };
+    assert.strictEqual(await applyBulkTag(fakeStorage, { id: 't2' }, chosen), 'removed');
+    assert.strictEqual(await applyBulkTag(fakeStorage, { id: 't1' }, chosen), 'added');
+    assert.deepStrictEqual(calls, [['remove', 't2', ['a', 'b']], ['add', 't1', ['a', 'b']]]);
+  });
+
+  test('the tag picker marks a tag only some chosen books have as mixed', () => {
+    const { TagPicker } = tagsMod;
+    const html = render(h(TagPicker, { title: 'Tags for 3 books', tags: tagRows, selected: ['t2'], partial: ['t1'], onToggle() {}, onCreate() {}, onRename() {}, onRecolor() {}, onDelete() {}, onClose() {} }));
+    assert(/aria-pressed="mixed"/.test(tagOpen(html, 'tag-option-t1')));
+    assert(/aria-pressed="true"/.test(tagOpen(html, 'tag-option-t2')) && /aria-pressed="false"/.test(tagOpen(html, 'tag-option-t3')));
+  });
+
   for (const line of results) console.log(line);
   console.log(`--- React Component Render Test Suite: ${results.length - failures}/${results.length} passed ---`);
 

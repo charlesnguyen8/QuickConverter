@@ -1,7 +1,11 @@
 # Novel tags
 
 **Status: phase 1 done (storage, 6ec48dd); phase 2 done (Drive sync, 02f8127); phase 3 done
-(tag picker, novel page, library ⋮ menu), not yet committed.**
+(tag picker, novel page, library ⋮ menu, 474af04); phase 4 done (library chips, search, filter,
+group, bulk Select), not yet committed.**
+
+Bulk tagging uses the same tag picker: a tag every chosen book has is ticked, one only some
+have shows as mixed (–); tapping removes it from all when all have it, otherwise adds it to all.
 
 The owner creates their own tags (e.g. "Cultivation", "Completed", "Dropped"), each with a
 color, and puts them on books. The library can filter, group and search by tag.

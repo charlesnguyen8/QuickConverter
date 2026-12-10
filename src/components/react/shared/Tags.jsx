@@ -108,12 +108,13 @@ export function TagEditForm({ tag, uses = 0, confirming, onSave, onRecolor, onAs
   );
 }
 
-export function TagPicker({ title, tags, selected, usage = {}, error = '', onToggle, onCreate, onRename, onRecolor, onDelete, onClose }) {
+export function TagPicker({ title, tags, selected, partial = [], usage = {}, error = '', onToggle, onCreate, onRename, onRecolor, onDelete, onClose }) {
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLORS[(tags || []).length % COLORS.length]);
   const [editing, setEditing] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const chosen = new Set(selected || []);
+  const mixed = new Set((partial || []).filter((id) => !chosen.has(id)));
   const cleanNew = newName.trim();
 
   const create = (e) => {
@@ -158,12 +159,12 @@ export function TagPicker({ title, tags, selected, usage = {}, error = '', onTog
                 <button
                   type="button"
                   id={`tag-option-${tag.id}`}
-                  aria-pressed={chosen.has(tag.id)}
+                  aria-pressed={chosen.has(tag.id) ? true : mixed.has(tag.id) ? 'mixed' : false}
                   onClick={() => onToggle(tag)}
                   className="flex-1 min-w-0 min-h-10 flex items-center gap-3 px-2 rounded-lg hover:bg-slate-800 transition cursor-pointer text-left"
                 >
-                  <span className={`w-5 h-5 flex-shrink-0 rounded-md border flex items-center justify-center text-[11px] font-bold ${chosen.has(tag.id) ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-600'}`} aria-hidden="true">
-                    {chosen.has(tag.id) ? '✓' : ''}
+                  <span className={`w-5 h-5 flex-shrink-0 rounded-md border flex items-center justify-center text-[11px] font-bold ${chosen.has(tag.id) || mixed.has(tag.id) ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-600'}`} aria-hidden="true">
+                    {chosen.has(tag.id) ? '✓' : mixed.has(tag.id) ? '–' : ''}
                   </span>
                   <TagChip tag={tag} />
                   {usage[tag.id] ? <span className="ml-auto text-[11px] text-slate-500">{usage[tag.id]}</span> : null}

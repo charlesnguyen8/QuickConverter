@@ -4,7 +4,20 @@ import SyncStatusBadge from '../shared/SyncStatus.jsx';
 import { coverSrc, showDefaultCover } from '../shared/novelCover.js';
 import { continueHref, lastReadLabel } from '../shared/lastRead.jsx';
 import { RecycleBinPage } from './RecycleBin.jsx';
-import NovelTagsDialog from '../shared/Tags.jsx';
+import NovelTagsDialog, { TagChips, useTags } from '../shared/Tags.jsx';
+import {
+  BulkTagsDialog,
+  GroupHeading,
+  LibraryGroupToggle,
+  LibrarySearchBox,
+  LibrarySelectBar,
+  LibrarySelectToggle,
+  TagFilterBar,
+  filterLibraryRows,
+  groupLibraryRows,
+  readLibraryFilter,
+  saveLibraryFilter
+} from './LibraryFilters.jsx';
 
 function SettingsLink() {
   return (
@@ -116,6 +129,24 @@ function MenuButton({ novel, open, onToggle, className = '' }) {
         <circle cx="12" cy="12" r="2" />
         <circle cx="12" cy="19" r="2" />
       </svg>
+    </button>
+  );
+}
+
+function SelectTick({ novel, selected, onSelect, className = '' }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      id={`novel-select-${novel.id}`}
+      aria-checked={!!selected}
+      aria-label={`Select ${novel.title}`}
+      onClick={(e) => { e.stopPropagation(); onSelect(novel); }}
+      className={`${className} min-h-10 min-w-10 flex items-center justify-center rounded-lg cursor-pointer`}
+    >
+      <span className={`w-6 h-6 rounded-md border-2 flex items-center justify-center text-sm font-bold ${selected ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-slate-900/80 border-slate-500'}`} aria-hidden="true">
+        {selected ? '✓' : ''}
+      </span>
     </button>
   );
 }
@@ -235,17 +266,17 @@ export async function loadLibrary(storage, { onNovels, onUsage, onBinCount }) {
   await Promise.all([purge, usage]);
 }
 
-export function NovelCard({ novel, stats, onDelete, onEditTags }) {
+export function NovelCard({ novel, stats, tags, onDelete, onEditTags, selecting, selected, onSelect }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { total, percent, formattedSize } = novelProgress(novel, stats);
   const thumbnailSrc = coverSrc(novel.thumbnail);
-  const continueLink = continueHref(novel);
+  const continueLink = selecting ? null : continueHref(novel);
 
   return (
     <div
-      className="relative flex flex-col rounded-lg border border-slate-800 bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 hover:shadow-md transition shadow-sm group cursor-pointer"
+      className={`relative flex flex-col rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 hover:shadow-md transition shadow-sm group cursor-pointer`}
       title={`Click to view chapters for ${novel.title}`}
-      onClick={() => openNovel(novel)}
+      onClick={() => (selecting ? onSelect(novel) : openNovel(novel))}
     >
       <div className="aspect-[3/4] w-full bg-slate-900 overflow-hidden relative rounded-t-lg">
         <img
@@ -268,6 +299,7 @@ export function NovelCard({ novel, stats, onDelete, onEditTags }) {
           <h3 className="font-bold text-sm text-slate-100 group-hover:text-indigo-300 transition line-clamp-2 leading-snug">
             {novel.title}
           </h3>
+          <TagChips tagIds={novel.tags} tags={tags} className="mt-2" />
           {continueLink ? (
             <a
               href={continueLink}
@@ -299,22 +331,26 @@ export function NovelCard({ novel, stats, onDelete, onEditTags }) {
           </div>
         </div>
       </div>
-      <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="absolute bottom-2 right-2" />
-      {menuOpen ? <NovelCardMenu novel={novel} onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
+      {selecting ? (
+        <SelectTick novel={novel} selected={selected} onSelect={onSelect} className="absolute top-1 left-1" />
+      ) : (
+        <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="absolute bottom-2 right-2" />
+      )}
+      {menuOpen && !selecting ? <NovelCardMenu novel={novel} onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
     </div>
   );
 }
 
-export function NovelListRow({ novel, stats, onDelete, onEditTags }) {
+export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, selecting, selected, onSelect }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { downloaded, total, percent, formattedSize } = novelProgress(novel, stats);
-  const continueLink = continueHref(novel);
+  const continueLink = selecting ? null : continueHref(novel);
 
   return (
     <li
-      className="relative flex items-center gap-3 p-2.5 sm:p-3 rounded-lg border border-slate-800 bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 transition shadow-sm group cursor-pointer"
+      className={`relative flex items-center gap-3 p-2.5 sm:p-3 rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 transition shadow-sm group cursor-pointer`}
       title={`Click to view chapters for ${novel.title}`}
-      onClick={() => openNovel(novel)}
+      onClick={() => (selecting ? onSelect(novel) : openNovel(novel))}
     >
       <img
         src={coverSrc(novel.thumbnail)}
@@ -330,6 +366,7 @@ export function NovelListRow({ novel, stats, onDelete, onEditTags }) {
         <h3 className="font-bold text-sm text-slate-100 group-hover:text-indigo-300 transition line-clamp-1 leading-snug">
           {novel.title}
         </h3>
+        <TagChips tagIds={novel.tags} tags={tags} />
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex-1 min-w-[3rem] bg-slate-700/60 rounded-full h-1.5 overflow-hidden">
             <div className="bg-gradient-to-r from-indigo-500 to-purple-500 h-1.5 rounded-full transition-all duration-500" style={{ width: `${percent}%` }} />
@@ -354,8 +391,12 @@ export function NovelListRow({ novel, stats, onDelete, onEditTags }) {
           </a>
         ) : null}
       </div>
-      <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="flex-shrink-0 self-start" />
-      {menuOpen ? <NovelCardMenu novel={novel} placement="top-12 right-2" onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
+      {selecting ? (
+        <SelectTick novel={novel} selected={selected} onSelect={onSelect} className="flex-shrink-0 self-start" />
+      ) : (
+        <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="flex-shrink-0 self-start" />
+      )}
+      {menuOpen && !selecting ? <NovelCardMenu novel={novel} placement="top-12 right-2" onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
     </li>
   );
 }
@@ -367,6 +408,12 @@ export default function LibraryView() {
   const [binCount, setBinCount] = useState(0);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [tagging, setTagging] = useState(null);
+  const [tags, reloadTags] = useTags();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState(() => readLibraryFilter());
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [viewMode, setViewMode] = useState(() => readLibraryViewMode());
   const [showBin, setShowBin] = useState(() => typeof window !== 'undefined' && !!window.location && window.location.hash === '#recycle-bin');
 
@@ -419,12 +466,64 @@ export default function LibraryView() {
     saveLibraryViewMode(mode);
   }, []);
 
+  const changeFilter = useCallback((next) => {
+    setFilter(next);
+    saveLibraryFilter(next);
+  }, []);
+
+  const toggleFilterTag = useCallback((tag) => {
+    const on = filter.tagIds.indexOf(tag.id) !== -1;
+    changeFilter({ ...filter, tagIds: on ? filter.tagIds.filter((id) => id !== tag.id) : [...filter.tagIds, tag.id] });
+  }, [filter, changeFilter]);
+
+  const toggleSelected = useCallback((novel) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(novel.id)) next.delete(novel.id); else next.add(novel.id);
+      return next;
+    });
+  }, []);
+
+  const stopSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  }, []);
+
   const leaveBin = useCallback(() => {
     if (window.location.hash === '#recycle-bin') window.history.back();
     setShowBin(false);
   }, []);
 
   const count = novels.length;
+  const knownTagIds = filter.tagIds.filter((id) => tags.some((t) => t.id === id));
+  const shown = filterLibraryRows(novels, { query, tagIds: knownTagIds, tags });
+  const narrowed = shown.length !== count;
+  const usage = {};
+  novels.forEach(({ novel }) => (novel.tags || []).forEach((id) => { usage[id] = (usage[id] || 0) + 1; }));
+  const selectedNovels = novels.filter(({ novel }) => selectedIds.has(novel.id)).map(({ novel }) => novel);
+  const allShownSelected = shown.length > 0 && shown.every(({ novel }) => selectedIds.has(novel.id));
+  const toggleAllShown = () => setSelectedIds((prev) => {
+    const next = new Set(prev);
+    shown.forEach(({ novel }) => (allShownSelected ? next.delete(novel.id) : next.add(novel.id)));
+    return next;
+  });
+  const bookProps = (novel) => ({
+    tags,
+    onDelete: setPendingDelete,
+    onEditTags: setTagging,
+    selecting,
+    selected: selectedIds.has(novel.id),
+    onSelect: toggleSelected
+  });
+  const renderBooks = (rows, id) => (viewMode === 'list' ? (
+    <ul id={id} className="flex flex-col gap-2">
+      {rows.map(({ novel, stats }) => <NovelListRow key={novel.id} novel={novel} stats={stats} {...bookProps(novel)} />)}
+    </ul>
+  ) : (
+    <div id={id} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+      {rows.map(({ novel, stats }) => <NovelCard key={novel.id} novel={novel} stats={stats} {...bookProps(novel)} />)}
+    </div>
+  ));
   const countText = `${count} Novel${count === 1 ? '' : 's'} Managed`;
   const diskText = diskUsage ? `Disk: ${diskUsage.formatted}` : 'Disk: Available';
   const diskTitle = diskUsage
@@ -481,26 +580,54 @@ export default function LibraryView() {
           </div>
         ) : (
           <>
-            <div className="flex justify-end -mb-2">
-              <LibraryViewToggle mode={viewMode} onChange={chooseView} />
+            <div className="flex flex-col gap-3 -mb-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <LibrarySearchBox value={query} onChange={setQuery} />
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  {selecting ? null : <LibrarySelectToggle onClick={() => setSelecting(true)} />}
+                  {tags.length > 0 ? <LibraryGroupToggle grouped={filter.grouped} onChange={(grouped) => changeFilter({ ...filter, grouped })} /> : null}
+                  <LibraryViewToggle mode={viewMode} onChange={chooseView} />
+                </div>
+              </div>
+              <TagFilterBar tags={tags} selected={knownTagIds} onToggle={toggleFilterTag} onClear={() => changeFilter({ ...filter, tagIds: [] })} />
+              {narrowed ? (
+                <span id="library-shown-count" className="text-xs text-slate-400">Showing {shown.length} of {count}</span>
+              ) : null}
             </div>
-            {viewMode === 'list' ? (
-              <ul id="library-grid" className="flex flex-col gap-2">
-                {novels.map(({ novel, stats }) => (
-                  <NovelListRow key={novel.id} novel={novel} stats={stats} onDelete={setPendingDelete} onEditTags={setTagging} />
-                ))}
-              </ul>
-            ) : (
-              <div id="library-grid" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                {novels.map(({ novel, stats }) => (
-                  <NovelCard key={novel.id} novel={novel} stats={stats} onDelete={setPendingDelete} onEditTags={setTagging} />
+            {shown.length === 0 ? (
+              <div id="library-no-match" className="py-16 text-center text-sm text-slate-400">No books match.</div>
+            ) : filter.grouped && tags.length > 0 ? (
+              <div id="library-grid" className="flex flex-col gap-6">
+                {groupLibraryRows(shown, tags).map((group) => (
+                  <section key={group.id} className="flex flex-col gap-3">
+                    <GroupHeading tag={group.tag} count={group.rows.length} />
+                    {renderBooks(group.rows, undefined)}
+                  </section>
                 ))}
               </div>
-            )}
+            ) : renderBooks(shown, 'library-grid')}
+            {selecting ? (
+              <LibrarySelectBar
+                count={selectedIds.size}
+                total={shown.length}
+                allSelected={allShownSelected}
+                onSelectAll={toggleAllShown}
+                onTags={() => setBulkOpen(true)}
+                onCancel={stopSelecting}
+              />
+            ) : null}
           </>
         )}
       </main>
-      {tagging ? <NovelTagsDialog novel={tagging} onClose={() => { setTagging(null); load(); }} /> : null}
+      {tagging ? <NovelTagsDialog novel={tagging} onClose={() => { setTagging(null); reloadTags(); load(); }} /> : null}
+      {bulkOpen ? (
+        <BulkTagsDialog
+          novels={selectedNovels}
+          usage={usage}
+          onChanged={() => { reloadTags(); load(); }}
+          onClose={() => setBulkOpen(false)}
+        />
+      ) : null}
       {pendingDelete ? <DeleteNovelDialog novel={pendingDelete} onConfirm={confirmDelete} onCancel={() => setPendingDelete(null)} /> : null}
     </>
   );
