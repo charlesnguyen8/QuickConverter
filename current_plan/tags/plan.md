@@ -1,8 +1,8 @@
 # Novel tags
 
-**Status: phase 1 done (storage, 6ec48dd); phase 2 done (Drive sync, 02f8127); phase 3 done
-(tag picker, novel page, library ⋮ menu, 474af04); phase 4 done (library chips, search, filter,
-group, bulk Select), not yet committed.**
+**Status: done.** Phase 1 storage (6ec48dd), phase 2 Drive sync (02f8127), phase 3 tag picker,
+novel page and library ⋮ menu (474af04), phase 4 library chips, search, filter, group and bulk
+Select (efe7e8e), phase 5 docs (README, context.md).
 
 Bulk tagging uses the same tag picker: a tag every chosen book has is ticked, one only some
 have shows as mixed (–); tapping removes it from all when all have it, otherwise adds it to all.

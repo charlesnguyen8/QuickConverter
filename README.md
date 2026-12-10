@@ -67,6 +67,14 @@ library lists your books with their download progress.
   cover and chapter count before you add it. Visiting a supported book page also opens the popup,
   where you can add it with one click.
 - Open a book to see its chapters. **Sync Catalog** refreshes the chapter list, cover and total.
+- **Tags**: make your own tags (e.g. "Cultivation", "Completed", "Dropped"), each in a color you
+  pick, and put them on books from the book page (**Edit tags** under the cover), from a book's
+  **⋮** menu in the library, or for many books at once (**Select**, tick books, **Tags**; a tag
+  only some of them have shows as **–**, tapping it adds it to all). Rename, recolor or delete a
+  tag from the same picker (✎); deleting takes it off every book.
+- **Search** the library by title or tag name, tap tags in the tag bar to show only books that
+  have all of them (**Clear** resets), or turn on **Group** to list books under each tag, then
+  "No tags". The tag filter and grouping are remembered on each device.
 
 ### Save chapters
 
@@ -129,10 +137,10 @@ API keys stay on your computer and are never included in backups.
 ### Backup and sync
 
 - **Settings → Storage & Quota → Backup File** saves the whole library (books, chapters, name lists,
-  common lists, reading positions, settings) to a `.json` file, or loads one (merged in, or replacing
+  common lists, tags, reading positions, settings) to a `.json` file, or loads one (merged in, or replacing
   everything).
 - **Google Drive Sync** keeps the extension and the Android app in step: it merges both sides,
-  keeping the newer version of each book, chapter, name list, common list and reading position, and syncs by
+  keeping the newer version of each book, chapter, name list, common list, tag and reading position, and syncs by
   itself when the library opens, after changes and every 15 minutes. Data goes to the app's
   private folder in your Drive.
 
