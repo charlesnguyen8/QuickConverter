@@ -510,6 +510,19 @@ process.on('beforeExit', () => {
     assert.deepStrictEqual(await commonTerms(a), [['From B', ['张郃=Trương Cáp:soft']]], 'A now mirrors Drive');
   });
 
+  await test('hiding a book reaches the other device, and so does showing it again', async () => {
+    const { a, b } = await twoSyncedDevices();
+    assert.strictEqual(await a.S.setNovelsHidden(['b1'], true), 1);
+    await a.cloud.sync();
+    await b.cloud.sync();
+    assert.strictEqual((await b.S.getNovelById('b1')).hidden, true, 'hidden on B');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.strictEqual(await b.S.setNovelsHidden(['b1'], false), 1);
+    await b.cloud.sync();
+    await a.cloud.sync();
+    assert.strictEqual(!!(await a.S.getNovelById('b1')).hidden, false, 'shown again on A');
+  });
+
   const tagNames = async (device) => plain((await device.S.getTags()).map((t) => [t.name, t.color]).sort());
 
   await test('tags travel in the index and reach the other device with the books carrying them', async () => {

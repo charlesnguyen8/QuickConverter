@@ -1051,6 +1051,38 @@ process.on('beforeExit', () => {
 
   // --- Tags ---
 
+  await test('books can be hidden and shown again, several at once, and count as changed for sync', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await S.addNovel({ id: 'n2', title: 'Two', slug: 'two' });
+    await S.addNovel({ id: 'n3', title: 'Three', slug: 'three' });
+    const before = (await S.getNovelById('n1')).updatedAt || 0;
+    assert.strictEqual(await S.setNovelsHidden(['n1', 'n2', 'missing'], true), 2);
+    const hidden = await S.getNovelById('n1');
+    assert.strictEqual(hidden.hidden, true);
+    assert(hidden.updatedAt >= before, 'the book counts as changed, so sync carries it');
+    assert.strictEqual(!!(await S.getNovelById('n3')).hidden, false, 'others untouched');
+    assert.strictEqual(await S.setNovelsHidden(['n1'], true), 0, 'already hidden: nothing changes');
+    const { novels } = await S.getLibraryNovels();
+    assert.deepStrictEqual(plain(novels.map((n) => n.id).sort()), ['n1', 'n2', 'n3'], 'hidden books are still in the library data');
+    assert.strictEqual(await S.setNovelsHidden(['n1', 'n3'], false), 1);
+    assert.strictEqual(!!(await S.getNovelById('n1')).hidden, false, 'shown again');
+    assert.strictEqual((await S.getNovelById('n2')).hidden, true);
+    assert.strictEqual(await S.setNovelsHidden([], true), 0);
+  });
+
+  await test('a backup carries which books are hidden', async () => {
+    const first = makeEnv();
+    await first.S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await first.S.addNovel({ id: 'n2', title: 'Two', slug: 'two' });
+    await first.S.setNovelsHidden(['n1'], true);
+    const backup = await first.S.exportAll();
+    const second = makeEnv();
+    await second.S.importAll(plain(backup), { replace: true });
+    assert.strictEqual((await second.S.getNovelById('n1')).hidden, true);
+    assert.strictEqual(!!(await second.S.getNovelById('n2')).hidden, false);
+  });
+
   await test('tags are created with a color, reused by name, renamed and recolored', async () => {
     const { S } = makeEnv();
     assert(Array.isArray(S.TAG_COLORS) && S.TAG_COLORS.length >= 6, 'a palette to pick from');

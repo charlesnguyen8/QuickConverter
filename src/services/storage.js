@@ -1177,9 +1177,9 @@ const StorageService = {
     return this._putTag({ ...tag, color, updatedAt: Math.max(Date.now(), syncTime(tag.updatedAt) + 1) });
   },
 
-  // Rewrites the tags of the given books in one transaction; `change` gets a book's tag ids and
-  // returns the new ones. Returns how many books changed.
-  async _changeNovelTags(novelIds, change) {
+  // Rewrites the given books in one transaction; `change` gets a book and returns the new book,
+  // or null to leave it as it is. Returns how many books changed.
+  async _changeNovels(novelIds, change) {
     const ids = Array.from(new Set((novelIds || []).filter(Boolean)));
     if (ids.length === 0) return 0;
     const db = await openDatabase();
@@ -1193,10 +1193,9 @@ const StorageService = {
         request.onsuccess = () => {
           const novel = request.result;
           if (!novel || isListRecord(novel)) return;
-          const before = Array.isArray(novel.tags) ? novel.tags : [];
-          const after = change(before);
-          if (after.length === before.length && after.every((t, i) => t === before[i])) return;
-          store.put({ ...novel, tags: after, updatedAt: now });
+          const next = change(novel);
+          if (!next) return;
+          store.put({ ...next, updatedAt: now });
           count++;
         };
       });
@@ -1205,6 +1204,25 @@ const StorageService = {
     });
     if (changed > 0) this._libraryChanged('novel');
     return changed;
+  },
+
+  async _changeNovelTags(novelIds, change) {
+    return this._changeNovels(novelIds, (novel) => {
+      const before = Array.isArray(novel.tags) ? novel.tags : [];
+      const after = change(before);
+      if (after.length === before.length && after.every((t, i) => t === before[i])) return null;
+      return { ...novel, tags: after };
+    });
+  },
+
+  async setNovelsHidden(novelIds, hidden) {
+    const want = !!hidden;
+    return this._changeNovels(novelIds, (novel) => {
+      if (!!novel.hidden === want) return null;
+      const next = { ...novel };
+      if (want) next.hidden = true; else delete next.hidden;
+      return next;
+    });
   },
 
   async setNovelTags(novelId, tagIds) {
