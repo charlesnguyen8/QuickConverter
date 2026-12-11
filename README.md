@@ -75,6 +75,11 @@ library lists your books with their download progress.
 - **Search** the library by title or tag name, tap tags in the tag bar to show only books that
   have all of them (**Clear** resets), or turn on **Group** to list books under each tag, then
   "No tags". The tag filter and grouping are remembered on each device.
+- **Hide** books you want out of the way: from a book's **⋮** menu, the book page (**Hide** next to
+  Tags) or many at once (**Select**, tick books, **Hide**). Hidden books stay saved, readable and
+  synced, but are left out of the library, its search, tag counts and book count, and the popup.
+  **Show hidden (N)** brings them back for a while, dimmed with a **Hidden** badge; use **Unhide**
+  (⋮ menu, book page, or Select) to put a book back for good.
 
 ### Save chapters
 
