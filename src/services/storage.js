@@ -425,7 +425,7 @@ function newerCopy(local, remote, timeOf) {
 
 function mergeSyncedNovel(local, remote) {
   const strip = (book) => {
-    const { lastRead, nameList, glossaries, listsUpdatedAt, ...rest } = book;
+    const { lastRead, review, nameList, glossaries, listsUpdatedAt, ...rest } = book;
     return rest;
   };
   const localRecord = strip(local);
@@ -436,7 +436,23 @@ function mergeSyncedNovel(local, remote) {
   const remoteRead = remote.lastRead ? syncTime(remote.lastRead.updatedAt) : -1;
   if (remoteRead > localRead) merged.lastRead = remote.lastRead;
   else if (local.lastRead) merged.lastRead = local.lastRead;
+  const localReview = local.review ? syncTime(local.review.updatedAt) : -1;
+  const remoteReview = remote.review ? syncTime(remote.review.updatedAt) : -1;
+  if (remoteReview > localReview) merged.review = remote.review;
+  else if (local.review) merged.review = local.review;
+  else delete merged.review;
   return merged;
+}
+
+function cleanReview(fields) {
+  const stars = Math.round(Number(fields && fields.rating));
+  const rating = stars >= 1 && stars <= 5 ? stars : null;
+  const verdict = fields && (fields.verdict === 'finished' || fields.verdict === 'dropped') ? fields.verdict : null;
+  const text = String((fields && fields.text) || '').trim();
+  const at = fields && fields.stoppedAt;
+  const number = at ? Number(at.chapterNumber) : NaN;
+  const stoppedAt = Number.isFinite(number) && number > 0 ? { chapterNumber: number, title: String(at.title || '') } : null;
+  return { rating, verdict, stoppedAt, text };
 }
 
 // Puts the entry-by-entry merge of both copies' name lists on a merged book, using and updating
@@ -1213,6 +1229,50 @@ const StorageService = {
       if (after.length === before.length && after.every((t, i) => t === before[i])) return null;
       return { ...novel, tags: after };
     });
+  },
+
+  async _putReview(novelId, build) {
+    if (!novelId) return null;
+    const db = await openDatabase();
+    const saved = await new Promise((resolve, reject) => {
+      const tx = db.transaction('novels', 'readwrite');
+      const store = tx.objectStore('novels');
+      let result = null;
+      const request = store.get(novelId);
+      request.onsuccess = () => {
+        const novel = request.result;
+        if (!novel || isListRecord(novel)) return;
+        const review = build(novel.review && !novel.review.removed ? novel.review : null);
+        if (!review) return;
+        result = { ...novel, review };
+        store.put(result);
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error);
+    });
+    if (saved) this._libraryChanged('novel');
+    return saved;
+  },
+
+  async saveReview(novelId, fields) {
+    const clean = cleanReview(fields);
+    if (!clean.rating && !clean.verdict && !clean.text) return null;
+    return this._putReview(novelId, (existing) => {
+      const now = Math.max(Date.now(), existing ? syncTime(existing.updatedAt) + 1 : 0);
+      return { ...clean, createdAt: existing && existing.createdAt ? existing.createdAt : now, updatedAt: now };
+    });
+  },
+
+  async deleteReview(novelId) {
+    const saved = await this._putReview(novelId, (existing) => (existing ? { removed: true, updatedAt: Math.max(Date.now(), syncTime(existing.updatedAt) + 1) } : null));
+    return !!saved;
+  },
+
+  async getReviews() {
+    const { novels } = await this.getLibraryNovels();
+    return novels
+      .filter((n) => n.review && !n.review.removed)
+      .sort((a, b) => syncTime(b.review.updatedAt) - syncTime(a.review.updatedAt));
   },
 
   async setNovelsHidden(novelIds, hidden) {

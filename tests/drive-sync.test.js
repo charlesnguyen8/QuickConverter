@@ -510,6 +510,26 @@ process.on('beforeExit', () => {
     assert.deepStrictEqual(await commonTerms(a), [['From B', ['张郃=Trương Cáp:soft']]], 'A now mirrors Drive');
   });
 
+  await test('a review reaches the other device and survives a book change made there', async () => {
+    const { a, b } = await twoSyncedDevices();
+    await a.S.saveReview('b1', { rating: 4, verdict: 'dropped', text: 'Slow middle.' });
+    await wait(5);
+    await b.S.updateNovel('b1', { title: 'Renamed on B' });
+    await a.cloud.sync();
+    await b.cloud.sync();
+    await a.cloud.sync();
+    for (const [label, device] of [['A', a], ['B', b]]) {
+      const book = await device.S.getNovelById('b1');
+      assert.strictEqual(book.title, 'Renamed on B', `${label} keeps the newer book change`);
+      assert.strictEqual(book.review && book.review.text, 'Slow middle.', `${label} keeps the review`);
+    }
+    await wait(5);
+    assert.strictEqual(await b.S.deleteReview('b1'), true);
+    await b.cloud.sync();
+    await a.cloud.sync();
+    assert.strictEqual((await a.S.getNovelById('b1')).review.removed, true, 'deleting reaches A');
+  });
+
   await test('hiding a book reaches the other device, and so does showing it again', async () => {
     const { a, b } = await twoSyncedDevices();
     assert.strictEqual(await a.S.setNovelsHidden(['b1'], true), 1);

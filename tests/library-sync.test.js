@@ -1051,6 +1051,84 @@ process.on('beforeExit', () => {
 
   // --- Tags ---
 
+  await test('a review keeps stars, verdict, stopping chapter and text, with when it was written and edited', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    const saved = await S.saveReview('n1', { rating: 4, verdict: 'dropped', stoppedAt: { chapterNumber: 120, title: 'Chapter 120' }, text: 'Lost the plot after the tournament.' });
+    assert.strictEqual(saved.review.rating, 4);
+    assert.strictEqual(saved.review.verdict, 'dropped');
+    assert.deepStrictEqual(plain(saved.review.stoppedAt), { chapterNumber: 120, title: 'Chapter 120' });
+    assert.strictEqual(saved.review.text, 'Lost the plot after the tournament.');
+    assert(saved.review.createdAt > 0 && saved.review.updatedAt >= saved.review.createdAt);
+    const written = saved.review.createdAt;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const edited = await S.saveReview('n1', { rating: 5, verdict: 'finished', stoppedAt: null, text: 'Came back and finished it.' });
+    assert.strictEqual(edited.review.createdAt, written, 'keeps when it was first written');
+    assert(edited.review.updatedAt > written, 'and records the edit');
+    assert.deepStrictEqual(plain((await S.getNovelById('n1')).review), plain(edited.review), 'stored on the book');
+  });
+
+  await test('a review takes only 1-5 stars and Finished or Dropped, and needs stars, a verdict or text', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    const odd = await S.saveReview('n1', { rating: 9, verdict: 'meh', text: '  fine  ' });
+    assert.strictEqual(odd.review.rating, null, 'stars out of range are dropped');
+    assert.strictEqual(odd.review.verdict, null, 'unknown verdicts are dropped');
+    assert.strictEqual(odd.review.text, 'fine');
+    assert.strictEqual((await S.saveReview('n1', { rating: 3.6 })).review.rating, 4, 'whole stars');
+    assert.strictEqual(await S.saveReview('n1', { rating: 0, verdict: '', text: '   ' }), null, 'an empty review is not saved');
+    assert.strictEqual((await S.getNovelById('n1')).review.rating, 4, 'the earlier review stays');
+    assert.strictEqual(await S.saveReview('missing', { rating: 3 }), null);
+  });
+
+  await test('deleting a review leaves a marker, and the reviews list shows live reviews newest first, hidden books too', async () => {
+    const { S } = makeEnv();
+    await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await S.addNovel({ id: 'n2', title: 'Two', slug: 'two' });
+    await S.addNovel({ id: 'n3', title: 'Three', slug: 'three' });
+    await S.saveReview('n1', { rating: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await S.saveReview('n2', { verdict: 'finished' });
+    await S.setNovelsHidden(['n2'], true);
+    assert.deepStrictEqual(plain((await S.getReviews()).map((n) => n.id)), ['n2', 'n1']);
+    assert.strictEqual(await S.deleteReview('n1'), true);
+    const gone = (await S.getNovelById('n1')).review;
+    assert.strictEqual(gone.removed, true);
+    assert(gone.updatedAt > 0, 'the marker has a time, for sync');
+    assert.strictEqual(gone.rating, undefined, 'nothing of the review is kept');
+    assert.deepStrictEqual(plain((await S.getReviews()).map((n) => n.id)), ['n2']);
+    assert.strictEqual(await S.deleteReview('n3'), false, 'no review to delete');
+    assert.strictEqual(await S.deleteReview('n1'), false, 'already deleted');
+  });
+
+  await test('a backup carries reviews', async () => {
+    const first = makeEnv();
+    await first.S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
+    await first.S.saveReview('n1', { rating: 5, text: 'Great' });
+    const second = makeEnv();
+    await second.S.importAll(plain(await first.S.exportAll()), { replace: true });
+    const review = (await second.S.getNovelById('n1')).review;
+    assert.strictEqual(review.rating, 5);
+    assert.strictEqual(review.text, 'Great');
+  });
+
+  await test('the review follows whichever device edited it last, whatever else changed, and a newer deletion wins', () => {
+    const { S } = makeEnv();
+    const review = (updatedAt, extra = {}) => ({ rating: 3, verdict: null, stoppedAt: null, text: '', createdAt: 10, updatedAt, ...extra });
+    const local = library({ novels: [novel('n1', 50, { title: 'Newer record', review: review(100, { text: 'old note' }) })] });
+    const remote = library({ novels: [novel('n1', 40, { title: 'Older record', review: review(200, { text: 'newer note' }) })] });
+    const { library: merged, apply } = S.mergeLibraries(local, remote);
+    assert.strictEqual(merged.novels[0].title, 'Newer record', 'the newer book record');
+    assert.strictEqual(merged.novels[0].review.text, 'newer note', 'with the newer review');
+    assert.strictEqual(apply.novels.length, 1, 'written here because the review changed');
+    const removedHere = library({ novels: [novel('n1', 40, { review: { removed: true, updatedAt: 300 } })] });
+    assert.strictEqual(S.mergeLibraries(removedHere, remote).library.novels[0].review.removed, true, 'a newer deletion wins');
+    const removedEarlier = library({ novels: [novel('n1', 60, { review: { removed: true, updatedAt: 150 } })] });
+    assert.strictEqual(S.mergeLibraries(removedEarlier, remote).library.novels[0].review.text, 'newer note', 'a review written after the deletion comes back');
+    const none = library({ novels: [novel('n1', 60)] });
+    assert.strictEqual(S.mergeLibraries(none, remote).library.novels[0].review.text, 'newer note', 'a book without a review takes the other copy');
+  });
+
   await test('books can be hidden and shown again, several at once, and count as changed for sync', async () => {
     const { S } = makeEnv();
     await S.addNovel({ id: 'n1', title: 'One', slug: 'one' });
