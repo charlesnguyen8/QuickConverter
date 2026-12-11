@@ -11,6 +11,7 @@ import { activeTaskIds, chapterFinished } from '../shared/queueActive.js';
 import SourceSwitchDialog, { SourceSwitchList } from './SourceSwitch.jsx';
 import NovelTagsDialog, { NovelTagsRow, useTags } from '../shared/Tags.jsx';
 import NovelHideButton from './NovelHideButton.jsx';
+import NovelReviewSection from './NovelReview.jsx';
 
 const COOLDOWN_IDS = {
   toggle: 'novel-cooldown-toggle',
@@ -354,6 +355,7 @@ export default function NovelApp() {
             <NovelHideButton novel={novel} onToggle={toggleHidden} />
           </div>
         ) : null}
+        {novel ? <NovelReviewSection key={novel.id} novel={novel} onChanged={setNovel} /> : null}
 
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">

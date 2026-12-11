@@ -2594,6 +2594,90 @@ async function testAsync(name, fn) {
     assert(/id="novel-hidden-note"/.test(hidden) && hidden.includes('Hidden from the library'));
   });
 
+  // --- Reviews ---
+
+  const reviewMod = await loadComponent('components/react/shared/Review.jsx');
+  const novelReviewMod = await loadComponent('components/react/novel/NovelReview.jsx');
+  const dec3 = new Date(2026, 11, 3, 12).getTime();
+  const dec9 = new Date(2026, 11, 9, 12).getTime();
+  const sampleReview = { rating: 4, verdict: 'dropped', stoppedAt: { chapterNumber: 120, title: 'Chapter 120' }, text: 'Slow middle.\nGood start.', createdAt: dec3, updatedAt: dec9 };
+
+  test('stars show the rating out of five', () => {
+    const { StarRating } = reviewMod;
+    const html = render(h(StarRating, { value: 4 }));
+    assert(/aria-label="4 of 5 stars"/.test(html));
+    assert.strictEqual((html.match(/★/g) || []).length, 5);
+    assert.strictEqual((html.match(/text-amber-400/g) || []).length, 4, 'four lit');
+  });
+
+  test('review dates read like 3 Dec 2026, and only live reviews count', () => {
+    const { formatReviewDate, liveReview } = reviewMod;
+    assert.strictEqual(formatReviewDate(dec3), '3 Dec 2026');
+    assert.strictEqual(formatReviewDate(0), '');
+    assert.strictEqual(liveReview({ review: sampleReview }), sampleReview);
+    assert.strictEqual(liveReview({ review: { removed: true, updatedAt: 5 } }), null);
+    assert.strictEqual(liveReview({}), null);
+  });
+
+  test('the verdict chip says Finished, or Dropped with the chapter', () => {
+    const { VerdictChip } = reviewMod;
+    assert(render(h(VerdictChip, { review: sampleReview })).includes('Dropped at chapter 120'));
+    assert(render(h(VerdictChip, { review: { verdict: 'finished', stoppedAt: null } })).includes('Finished'));
+    assert.strictEqual(render(h(VerdictChip, { review: { verdict: null } })), '');
+  });
+
+  test('tapping the lit star again clears the rating', () => {
+    const { nextRating } = novelReviewMod;
+    assert.strictEqual(nextRating(3, 3), 0);
+    assert.strictEqual(nextRating(3, 5), 5);
+    assert.strictEqual(nextRating(0, 2), 2);
+  });
+
+  test('the review editor has tappable stars, Finished / Dropped, the stopping chapter, text, and Save off while empty', () => {
+    const { ReviewEditor } = novelReviewMod;
+    const blank = render(h(ReviewEditor, { review: null, defaultStoppedAt: { chapterNumber: 57, title: 'Chapter 57' }, onSave() {}, onCancel() {}, onDelete() {} }));
+    [1, 2, 3, 4, 5].forEach((n) => {
+      const star = tagOpen(blank, `review-star-${n}`);
+      assert(/aria-pressed="false"/.test(star) && /min-h-10/.test(star) && /min-w-10/.test(star), `star ${n}`);
+    });
+    assert(/aria-pressed="false"/.test(tagOpen(blank, 'review-verdict-finished')) && /min-h-10/.test(tagOpen(blank, 'review-verdict-dropped')));
+    assert(/<textarea[^>]*id="review-text"/.test(blank), 'text box');
+    assert(/\sdisabled=""/.test(tagOpen(blank, 'review-save')), 'Save off while empty');
+    assert(!/review-delete/.test(blank), 'nothing to delete yet');
+    const editing = render(h(ReviewEditor, { review: { ...sampleReview, stoppedAt: null }, defaultStoppedAt: { chapterNumber: 57, title: 'Chapter 57' }, onSave() {}, onCancel() {}, onDelete() {} }));
+    assert(/aria-pressed="true"/.test(tagOpen(editing, 'review-star-4')) && /aria-pressed="false"/.test(tagOpen(editing, 'review-star-5')));
+    assert(/aria-pressed="true"/.test(tagOpen(editing, 'review-verdict-dropped')));
+    assert(/value="57"/.test(tagOpen(editing, 'review-stopped-at')), 'stopping chapter filled in from the last read chapter');
+    assert(editing.includes('Slow middle.'));
+    assert(!/\sdisabled=""/.test(tagOpen(editing, 'review-save')));
+    assert(/min-h-10/.test(tagButton(editing, 'review-delete')), 'an existing review can be deleted');
+    const kept = render(h(ReviewEditor, { review: sampleReview, defaultStoppedAt: { chapterNumber: 57 }, onSave() {}, onCancel() {}, onDelete() {} }));
+    assert(/value="120"/.test(tagOpen(kept, 'review-stopped-at')), 'a saved stopping chapter wins');
+    const asking = render(h(ReviewEditor, { review: sampleReview, confirmingDelete: true, onSave() {}, onCancel() {}, onDelete() {} }));
+    assert(/min-h-10/.test(tagButton(asking, 'review-delete-confirm')), 'delete asks first');
+  });
+
+  test('a saved review shows its stars, verdict, text and dates, with Edit', () => {
+    const { ReviewView } = novelReviewMod;
+    const html = render(h(ReviewView, { review: sampleReview, onEdit() {} }));
+    assert(/aria-label="4 of 5 stars"/.test(html) && html.includes('Dropped at chapter 120'));
+    assert(html.includes('Slow middle.') && /whitespace-pre-wrap/.test(html), 'text keeps its lines');
+    assert(html.includes('Written 3 Dec 2026') && html.includes('edited 9 Dec 2026'));
+    assert(/min-h-10/.test(tagButton(html, 'review-edit')));
+    const fresh = render(h(ReviewView, { review: { ...sampleReview, updatedAt: dec3 }, onEdit() {} }));
+    assert(!fresh.includes('edited'), 'no edited date when never edited');
+  });
+
+  test('the novel page Review section offers Write a review until there is one', () => {
+    const { default: NovelReviewSection } = novelReviewMod;
+    const none = render(h(NovelReviewSection, { novel: { id: 'n1' }, onChanged() {} }));
+    assert(/id="novel-review"/.test(none) && /min-h-10/.test(tagButton(none, 'review-write')));
+    const removed = render(h(NovelReviewSection, { novel: { id: 'n1', review: { removed: true, updatedAt: 1 } }, onChanged() {} }));
+    assert(tagButton(removed, 'review-write'), 'a deleted review counts as none');
+    const has = render(h(NovelReviewSection, { novel: { id: 'n1', review: sampleReview }, onChanged() {} }));
+    assert(!/review-write/.test(has) && has.includes('Slow middle.') && tagButton(has, 'review-edit'));
+  });
+
   for (const line of results) console.log(line);
   console.log(`--- React Component Render Test Suite: ${results.length - failures}/${results.length} passed ---`);
 
