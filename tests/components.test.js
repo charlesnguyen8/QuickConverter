@@ -2678,6 +2678,69 @@ async function testAsync(name, fn) {
     assert(!/review-write/.test(has) && has.includes('Slow middle.') && tagButton(has, 'review-edit'));
   });
 
+  const rev = (rating, verdict, updatedAt) => ({ rating, verdict, stoppedAt: null, text: '', createdAt: 1, updatedAt });
+  const reviewed = [
+    { novel: { id: 'p', title: 'Peak', review: rev(3, 'finished', 300) }, stats: {} },
+    { novel: { id: 'q', title: 'apple', review: rev(null, 'dropped', 500) }, stats: {} },
+    { novel: { id: 'r', title: 'Zen', review: rev(5, null, 100) }, stats: {} },
+    { novel: { id: 's', title: 'Mid', review: { removed: true, updatedAt: 900 } }, stats: {} },
+    { novel: { id: 't', title: 'Ánh', review: rev(3, 'dropped', 200) }, stats: {} }
+  ];
+
+  test('the review filter keeps reviewed, not reviewed, finished or dropped books, a deleted review counting as none', () => {
+    const { filterLibraryRows } = filtersMod;
+    const pick = (review) => ids(filterLibraryRows(reviewed, { review }));
+    assert.deepStrictEqual(pick('all'), ['p', 'q', 'r', 's', 't']);
+    assert.deepStrictEqual(pick('reviewed'), ['p', 'q', 'r', 't']);
+    assert.deepStrictEqual(pick('unreviewed'), ['s']);
+    assert.deepStrictEqual(pick('finished'), ['p']);
+    assert.deepStrictEqual(pick('dropped'), ['q', 't']);
+  });
+
+  test('the library sorts by when added, title, rating or last reviewed', () => {
+    const { sortLibraryRows } = filtersMod;
+    assert.deepStrictEqual(ids(sortLibraryRows(reviewed, 'added')), ['p', 'q', 'r', 's', 't'], 'added keeps the library order');
+    assert.deepStrictEqual(ids(sortLibraryRows(reviewed, 'title')), ['t', 'q', 's', 'p', 'r'], 'title ignores case and accents');
+    assert.deepStrictEqual(ids(sortLibraryRows(reviewed, 'rating')), ['r', 'p', 't', 'q', 's'], 'high to low, ties keep order, unrated last');
+    assert.deepStrictEqual(ids(sortLibraryRows(reviewed, 'reviewed')), ['q', 'p', 't', 'r', 's'], 'newest review first, none last');
+    assert.deepStrictEqual(ids(sortLibraryRows(reviewed, 'nonsense')), ['p', 'q', 'r', 's', 't']);
+  });
+
+  test('the sort and review filter are remembered per device, and survive bad saved data', () => {
+    const { readLibrarySort, saveLibrarySort } = filtersMod;
+    const mem = {};
+    const store = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+    assert.deepStrictEqual(readLibrarySort(store), { sort: 'added', review: 'all' });
+    saveLibrarySort({ sort: 'rating', review: 'dropped' }, store);
+    assert.deepStrictEqual(readLibrarySort(store), { sort: 'rating', review: 'dropped' });
+    saveLibrarySort({ sort: 'bogus', review: 'bogus' }, store);
+    assert.deepStrictEqual(readLibrarySort(store), { sort: 'added', review: 'all' });
+    Object.keys(mem).forEach((k) => { mem[k] = '{oops'; });
+    assert.deepStrictEqual(readLibrarySort(store), { sort: 'added', review: 'all' });
+  });
+
+  test('the library has a Sort menu and a review filter', () => {
+    const { LibrarySortMenu, ReviewFilterMenu } = filtersMod;
+    const sort = render(h(LibrarySortMenu, { value: 'rating', onChange() {} }));
+    assert(/<select[^>]*id="library-sort"/.test(sort) && /min-h-10/.test(sort));
+    ['added', 'title', 'rating', 'reviewed'].forEach((v) => assert(new RegExp(`<option[^>]*value="${v}"`).test(sort), v));
+    assert(/<option[^>]*value="rating"[^>]*selected=""/.test(sort), 'current sort chosen');
+    const filter = render(h(ReviewFilterMenu, { value: 'dropped', onChange() {} }));
+    assert(/<select[^>]*id="library-review-filter"/.test(filter) && /min-h-10/.test(filter));
+    ['all', 'reviewed', 'unreviewed', 'finished', 'dropped'].forEach((v) => assert(new RegExp(`<option[^>]*value="${v}"`).test(filter), v));
+  });
+
+  test('library cards and list rows show a book review stars and verdict', () => {
+    const { NovelCard, NovelListRow } = libraryMod;
+    const novel = { id: 'n1', title: 'Book', review: { ...sampleReview } };
+    [NovelCard, NovelListRow].forEach((View) => {
+      const html = render(h(View, { novel, stats: {}, tags: tagRows }));
+      assert(/aria-label="4 of 5 stars"/.test(html) && html.includes('Dropped at chapter 120'));
+      const none = render(h(View, { novel: { id: 'n1', title: 'Book', review: { removed: true, updatedAt: 1 } }, stats: {}, tags: tagRows }));
+      assert(!/of 5 stars/.test(none), 'no stars without a live review');
+    });
+  });
+
   for (const line of results) console.log(line);
   console.log(`--- React Component Render Test Suite: ${results.length - failures}/${results.length} passed ---`);
 

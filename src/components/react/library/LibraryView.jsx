@@ -5,6 +5,7 @@ import { coverSrc, showDefaultCover } from '../shared/novelCover.js';
 import { continueHref, lastReadLabel } from '../shared/lastRead.jsx';
 import { RecycleBinPage } from './RecycleBin.jsx';
 import NovelTagsDialog, { TagChips, useTags } from '../shared/Tags.jsx';
+import { StarRating, VerdictChip, liveReview } from '../shared/Review.jsx';
 import {
   BulkTagsDialog,
   GroupHeading,
@@ -13,6 +14,11 @@ import {
   LibrarySelectBar,
   LibrarySelectToggle,
   LibraryHiddenToggle,
+  LibrarySortMenu,
+  ReviewFilterMenu,
+  readLibrarySort,
+  saveLibrarySort,
+  sortLibraryRows,
   AllHiddenNotice,
   tagUsage,
   visibleCount,
@@ -164,6 +170,17 @@ function novelProgress(novel, stats) {
 
 function openNovel(novel) {
   window.location.href = `novel.html?id=${encodeURIComponent(novel.id)}`;
+}
+
+function ReviewLine({ novel }) {
+  const review = liveReview(novel);
+  if (!review || (!review.rating && !review.verdict)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {review.rating ? <StarRating value={review.rating} className="text-sm" /> : null}
+      <VerdictChip review={review} />
+    </div>
+  );
 }
 
 function HiddenBadge() {
@@ -321,6 +338,7 @@ export function NovelCard({ novel, stats, tags, onDelete, onEditTags, onToggleHi
             {novel.title}
           </h3>
           {novel.hidden ? <div className="mt-2"><HiddenBadge /></div> : null}
+          <div className="mt-2 empty:hidden"><ReviewLine novel={novel} /></div>
           <TagChips tagIds={novel.tags} tags={tags} className="mt-2" />
           {continueLink ? (
             <a
@@ -389,6 +407,7 @@ export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, onToggl
           {novel.title}
         </h3>
         {novel.hidden ? <div><HiddenBadge /></div> : null}
+        <ReviewLine novel={novel} />
         <TagChips tagIds={novel.tags} tags={tags} />
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex-1 min-w-[3rem] bg-slate-700/60 rounded-full h-1.5 overflow-hidden">
@@ -438,6 +457,7 @@ export default function LibraryView() {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  const [order, setOrder] = useState(() => readLibrarySort());
   const [viewMode, setViewMode] = useState(() => readLibraryViewMode());
   const [showBin, setShowBin] = useState(() => typeof window !== 'undefined' && !!window.location && window.location.hash === '#recycle-bin');
 
@@ -533,7 +553,9 @@ export default function LibraryView() {
 
   const count = novels.length;
   const knownTagIds = filter.tagIds.filter((id) => tags.some((t) => t.id === id));
-  const shown = filterLibraryRows(novels, { query, tagIds: knownTagIds, tags, showHidden });
+  const shown = sortLibraryRows(filterLibraryRows(novels, { query, tagIds: knownTagIds, tags, showHidden, review: order.review }), order.sort);
+  const anyReview = novels.some(({ novel }) => !!liveReview(novel));
+  const changeOrder = (next) => { setOrder(next); saveLibrarySort(next); };
   const visible = visibleCount(novels);
   const hiddenTotal = count - visible;
   const narrowed = shown.length !== (showHidden ? count : visible);
@@ -629,6 +651,8 @@ export default function LibraryView() {
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
                   {selecting ? null : <LibrarySelectToggle onClick={() => setSelecting(true)} />}
                   <LibraryHiddenToggle count={hiddenTotal} shown={showHidden} onChange={setShowHidden} />
+                  <LibrarySortMenu value={order.sort} onChange={(sort) => changeOrder({ ...order, sort })} />
+                  {anyReview || order.review !== 'all' ? <ReviewFilterMenu value={order.review} onChange={(review) => changeOrder({ ...order, review })} /> : null}
                   {tags.length > 0 ? <LibraryGroupToggle grouped={filter.grouped} onChange={(grouped) => changeFilter({ ...filter, grouped })} /> : null}
                   <LibraryViewToggle mode={viewMode} onChange={chooseView} />
                 </div>

@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { TAG_STYLES, TagPicker, useTags } from '../shared/Tags.jsx';
+import { liveReview } from '../shared/Review.jsx';
 
 const FILTER_KEY = 'quickconverter_library_filter';
+const SORT_KEY = 'quickconverter_library_sort';
+const SORTS = ['added', 'title', 'rating', 'reviewed'];
+const REVIEW_FILTERS = ['all', 'reviewed', 'unreviewed', 'finished', 'dropped'];
 
 function fold(text) {
   return String(text || '')
@@ -30,12 +34,36 @@ export function tagUsage(rows, showHidden) {
   return counts;
 }
 
-export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [], showHidden = false } = {}) {
+function matchesReview(novel, review) {
+  const live = liveReview(novel);
+  if (review === 'reviewed') return !!live;
+  if (review === 'unreviewed') return !live;
+  if (review === 'finished' || review === 'dropped') return !!live && live.verdict === review;
+  return true;
+}
+
+export function sortLibraryRows(rows, sort) {
+  const list = (rows || []).map((row, index) => ({ row, index }));
+  const keep = (a, b) => a.index - b.index;
+  const ratingOf = ({ row }) => { const live = liveReview(row.novel); return live && live.rating ? live.rating : 0; };
+  const reviewedOf = ({ row }) => { const live = liveReview(row.novel); return live ? Number(live.updatedAt) || 0 : -1; };
+  if (sort === 'title') {
+    list.sort((a, b) => fold(a.row.novel.title).localeCompare(fold(b.row.novel.title)) || keep(a, b));
+  } else if (sort === 'rating') {
+    list.sort((a, b) => (ratingOf(b) - ratingOf(a)) || keep(a, b));
+  } else if (sort === 'reviewed') {
+    list.sort((a, b) => (reviewedOf(b) - reviewedOf(a)) || keep(a, b));
+  }
+  return list.map(({ row }) => row);
+}
+
+export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [], showHidden = false, review = 'all' } = {}) {
   const known = new Map((tags || []).map((t) => [t.id, t]));
   const wanted = (tagIds || []).filter((id) => known.has(id));
   const q = fold(query);
   return (rows || []).filter(({ novel }) => {
     if (novel.hidden && !showHidden) return false;
+    if (!matchesReview(novel, review)) return false;
     const own = tagsOf(novel);
     if (!wanted.every((id) => own.indexOf(id) !== -1)) return false;
     if (!q) return true;
@@ -86,6 +114,52 @@ export function saveLibraryFilter(filter, store = defaultStore()) {
   try {
     if (store) store.setItem(FILTER_KEY, JSON.stringify({ tagIds: filter.tagIds || [], grouped: !!filter.grouped }));
   } catch (e) {}
+}
+
+export function readLibrarySort(store = defaultStore()) {
+  const empty = { sort: 'added', review: 'all' };
+  try {
+    const raw = store ? store.getItem(SORT_KEY) : null;
+    if (!raw) return empty;
+    const saved = JSON.parse(raw);
+    return {
+      sort: SORTS.includes(saved.sort) ? saved.sort : 'added',
+      review: REVIEW_FILTERS.includes(saved.review) ? saved.review : 'all'
+    };
+  } catch (e) {
+    return empty;
+  }
+}
+
+export function saveLibrarySort(value, store = defaultStore()) {
+  try {
+    if (store) store.setItem(SORT_KEY, JSON.stringify({ sort: value.sort, review: value.review }));
+  } catch (e) {}
+}
+
+const selectClass = 'min-h-10 px-2 rounded-xl bg-slate-800 border border-slate-700/80 text-xs font-semibold text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 cursor-pointer';
+
+export function LibrarySortMenu({ value, onChange }) {
+  return (
+    <select id="library-sort" aria-label="Sort books" value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
+      <option value="added">Recently added</option>
+      <option value="title">Title</option>
+      <option value="rating">Rating</option>
+      <option value="reviewed">Last reviewed</option>
+    </select>
+  );
+}
+
+export function ReviewFilterMenu({ value, onChange }) {
+  return (
+    <select id="library-review-filter" aria-label="Filter by review" value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
+      <option value="all">All books</option>
+      <option value="reviewed">Reviewed</option>
+      <option value="unreviewed">Not reviewed</option>
+      <option value="finished">Finished</option>
+      <option value="dropped">Dropped</option>
+    </select>
+  );
 }
 
 export function bulkTagState(novels) {

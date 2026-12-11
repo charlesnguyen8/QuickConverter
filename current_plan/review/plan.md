@@ -1,6 +1,6 @@
 # Reviews
 
-**Status: phase 1 done (storage and sync, 42a8e05); phase 2 done (novel page), not yet committed.**
+**Status: phase 1 done (storage and sync, 42a8e05); phase 2 done (novel page, ad09e23); phase 3 done (library), not yet committed.**
 
 A private note on a book once the owner has finished it or decided against it: stars, a verdict,
 the chapter they stopped at, and free text. Single-user, not social. Synced through Drive.
