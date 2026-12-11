@@ -2569,6 +2569,31 @@ async function testAsync(name, fn) {
     assert(/\sdisabled=""/.test(tagOpen(none, 'library-bulk-hide')) && /\sdisabled=""/.test(tagOpen(none, 'library-bulk-unhide')));
   });
 
+  test('the popup book list and its count leave hidden books out', () => {
+    const html = render(h(PopupMainView, {
+      hidden: false,
+      novels: [...novels, { id: 'hid', title: 'Secret Shelf Book', totalChapters: 5, hidden: true }],
+      status: { ...baseStatus, variant: 'supported' },
+      addBusy: false,
+      onOpenNovel() {}, onDeleteNovel() {}, onAddNovel() {}, onOpenLibrary() {}, onOpenSettings() {}
+    }));
+    assert(!html.includes('Secret Shelf Book'), 'hidden book not listed');
+    assert(html.includes(`${novels.length} Novel`), 'count leaves it out');
+  });
+
+  const hideMod = await loadComponent('components/react/novel/NovelHideButton.jsx');
+
+  test('the novel page offers Hide, or Unhide with a note on a hidden book', () => {
+    const { default: NovelHideButton } = hideMod;
+    const shown = render(h(NovelHideButton, { novel: { id: 'n1' }, onToggle() {} }));
+    const hide = tagButton(shown, 'novel-hide-toggle');
+    assert(hide && />Hide</.test(hide) && /min-h-10/.test(hide));
+    assert(!/novel-hidden-note/.test(shown));
+    const hidden = render(h(NovelHideButton, { novel: { id: 'n1', hidden: true }, onToggle() {} }));
+    assert(/>Unhide</.test(tagButton(hidden, 'novel-hide-toggle')));
+    assert(/id="novel-hidden-note"/.test(hidden) && hidden.includes('Hidden from the library'));
+  });
+
   for (const line of results) console.log(line);
   console.log(`--- React Component Render Test Suite: ${results.length - failures}/${results.length} passed ---`);
 

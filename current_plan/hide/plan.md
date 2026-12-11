@@ -1,6 +1,6 @@
 # Hide books
 
-**Status: phase 1 done (storage and sync, 8b6d382); phase 2 done (library), not yet committed.**
+**Status: phase 1 done (storage and sync, 8b6d382); phase 2 done (library, adf28e5); phase 3 done (novel page, popup), not yet committed.**
 
 The owner can hide books to declutter the library. Hidden books stay downloaded, readable and
 in sync; they just stay out of the way until "Show hidden" is turned on.

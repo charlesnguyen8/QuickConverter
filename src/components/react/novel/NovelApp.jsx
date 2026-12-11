@@ -10,6 +10,7 @@ import { useQueueChooser } from '../shared/ChooseQueueDialog.jsx';
 import { activeTaskIds, chapterFinished } from '../shared/queueActive.js';
 import SourceSwitchDialog, { SourceSwitchList } from './SourceSwitch.jsx';
 import NovelTagsDialog, { NovelTagsRow, useTags } from '../shared/Tags.jsx';
+import NovelHideButton from './NovelHideButton.jsx';
 
 const COOLDOWN_IDS = {
   toggle: 'novel-cooldown-toggle',
@@ -157,6 +158,18 @@ export default function NovelApp() {
     if (record) setNovel(record);
     refreshChapterList();
   }, [novelId, refreshChapterList]);
+
+  const toggleHidden = useCallback(async () => {
+    const storage = typeof window !== 'undefined' ? window.StorageService : null;
+    if (!storage || !novel) return;
+    try {
+      await storage.setNovelsHidden([novel.id], !novel.hidden);
+      const record = await storage.getNovelById(novel.id);
+      if (record) setNovel(record);
+    } catch (e) {
+      console.error('Error hiding the book:', e);
+    }
+  }, [novel]);
 
   const removeSwitch = useCallback(async (sw) => {
     try {
@@ -335,7 +348,12 @@ export default function NovelApp() {
 
         <NovelHero novel={novel} />
 
-        {novel ? <NovelTagsRow novel={novel} tags={tags} onEdit={() => setTagsOpen(true)} /> : null}
+        {novel ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <NovelTagsRow novel={novel} tags={tags} onEdit={() => setTagsOpen(true)} />
+            <NovelHideButton novel={novel} onToggle={toggleHidden} />
+          </div>
+        ) : null}
 
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800">

@@ -132,6 +132,7 @@ export default function PopupMainView({
   onOpenSettings
 }) {
   const badge = BADGES[status.variant] || BADGES.checking;
+  const listed = (novels || []).filter((n) => !n.hidden);
   const loose = status.variant === 'supported' || status.variant === 'standard';
 
   console.log('[PopupMainView] render', { hidden, novels: novels.length, variant: status.variant, action: status.action });
@@ -188,12 +189,12 @@ export default function PopupMainView({
             <div className="flex items-center gap-1.5">
               <AddBookButton compact />
               <span id="novel-count" className="text-xs text-indigo-400 font-medium bg-indigo-500/10 px-2 py-0.5 rounded-full border border-indigo-500/20">
-                {novels.length} Novel{novels.length === 1 ? '' : 's'}
+                {listed.length} Novel{listed.length === 1 ? '' : 's'}
               </span>
             </div>
           </div>
           <div id="novel-list" className="flex flex-col gap-1.5 overflow-y-auto max-h-[200px]">
-            <NovelList novels={novels} onOpenNovel={onOpenNovel} onDeleteNovel={onDeleteNovel} />
+            <NovelList novels={listed} onOpenNovel={onOpenNovel} onDeleteNovel={onDeleteNovel} />
           </div>
         </section>
 
