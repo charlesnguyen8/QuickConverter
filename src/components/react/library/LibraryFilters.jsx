@@ -7,7 +7,7 @@ const SORT_KEY = 'quickconverter_library_sort';
 const SORTS = ['added', 'title', 'rating', 'reviewed'];
 const REVIEW_FILTERS = ['all', 'reviewed', 'unreviewed', 'finished', 'dropped'];
 
-function fold(text) {
+export function fold(text) {
   return String(text || '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')

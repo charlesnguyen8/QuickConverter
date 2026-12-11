@@ -631,8 +631,8 @@ const Platform = require(path.join(repoRoot, 'src', 'services', 'platform.js'));
   const app = targets.buildTarget('app');
   assert.strictEqual(ext.outDir, '../dist');
   assert.strictEqual(app.outDir, '../dist-app');
-  assert.deepStrictEqual(Object.keys(ext.inputs).sort(), ['library', 'novel', 'ocr', 'ocroffscreen', 'opentosave', 'popup', 'reader', 'settings']);
-  assert.deepStrictEqual(Object.keys(app.inputs).sort(), ['library', 'novel', 'reader', 'settings'], 'the app has no popup, site OCR panel or Open-to-save hand-off page');
+  assert.deepStrictEqual(Object.keys(ext.inputs).sort(), ['library', 'novel', 'ocr', 'ocroffscreen', 'opentosave', 'popup', 'reader', 'reviews', 'settings']);
+  assert.deepStrictEqual(Object.keys(app.inputs).sort(), ['library', 'novel', 'reader', 'reviews', 'settings'], 'the app has no popup, site OCR panel or Open-to-save hand-off page');
   const copiedTo = (target) => target.copies.map(([, to]) => to);
   for (const dir of ['providers', 'services', 'styles', 'fonts', 'icons', 'ocr', 'dict']) {
     assert(copiedTo(ext).includes(`dist/${dir}`), `the extension gets ${dir}`);

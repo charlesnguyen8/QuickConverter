@@ -2741,6 +2741,68 @@ async function testAsync(name, fn) {
     });
   });
 
+  const reviewsMod = await loadComponent('components/react/reviews/ReviewsPage.jsx');
+  const reviewBooks = [
+    { id: 'r1', title: 'Đấu Phá', thumbnail: '', review: { rating: 5, verdict: 'finished', stoppedAt: null, text: 'Loved the ending.', createdAt: dec3, updatedAt: dec9 } },
+    { id: 'r2', title: 'Martial Peak', hidden: true, review: { rating: 2, verdict: 'dropped', stoppedAt: { chapterNumber: 300, title: '' }, text: 'Endless tournaments.', createdAt: dec3, updatedAt: dec3 } },
+    { id: 'r3', title: 'Lord', review: { rating: 4, verdict: null, stoppedAt: null, text: '', createdAt: dec3, updatedAt: dec3 } }
+  ];
+
+  test('the Reviews page searches titles and review text and filters Finished / Dropped', () => {
+    const { filterReviews } = reviewsMod;
+    const pick = (opts) => filterReviews(reviewBooks, opts).map((n) => n.id);
+    assert.deepStrictEqual(pick({ query: '', verdict: 'all' }), ['r1', 'r2', 'r3']);
+    assert.deepStrictEqual(pick({ query: 'dau pha', verdict: 'all' }), ['r1'], 'titles, accents ignored');
+    assert.deepStrictEqual(pick({ query: 'TOURNAMENT', verdict: 'all' }), ['r2'], 'review text');
+    assert.deepStrictEqual(pick({ query: '', verdict: 'finished' }), ['r1']);
+    assert.deepStrictEqual(pick({ query: '', verdict: 'dropped' }), ['r2']);
+  });
+
+  test('a review card links to the book and shows stars, verdict, Hidden, dates and the text', () => {
+    const { ReviewCard } = reviewsMod;
+    const html = render(h(ReviewCard, { novel: reviewBooks[1], expanded: false, onToggle() {} }));
+    assert(/href="novel\.html\?id=r2"/.test(html), 'opens the book');
+    assert(/aria-label="2 of 5 stars"/.test(html) && html.includes('Dropped at chapter 300'));
+    assert(/data-hidden-badge="true"/.test(html), 'hidden books marked');
+    assert(html.includes('Endless tournaments.') && html.includes('Written 3 Dec 2026'));
+    assert(!/review-more-r2/.test(html), 'no More for a short review');
+    const long = { ...reviewBooks[0], review: { ...reviewBooks[0].review, text: 'word '.repeat(120) } };
+    const folded = render(h(ReviewCard, { novel: long, expanded: false, onToggle() {} }));
+    assert(/line-clamp-4/.test(folded) && /min-h-10/.test(tagButton(folded, 'review-more-r1')) && tagButton(folded, 'review-more-r1').includes('More'));
+    const open = render(h(ReviewCard, { novel: long, expanded: true, onToggle() {} }));
+    assert(!/line-clamp-4/.test(open) && tagButton(open, 'review-more-r1').includes('Less'));
+  });
+
+  test('the Reviews page has Back, search, Finished / Dropped filters, and explains when there is nothing', () => {
+    const { ReviewsPageView } = reviewsMod;
+    const base = { novels: reviewBooks, loaded: true, query: '', verdict: 'all', onQuery() {}, onVerdict() {} };
+    const html = render(h(ReviewsPageView, base));
+    assert(/id="reviews-back"[^>]*href="library\.html"|href="library\.html"[^>]*id="reviews-back"/.test(html), 'back to the library');
+    assert(/min-h-10/.test(tagOpen(html, 'reviews-search')));
+    assert(/aria-pressed="true"/.test(tagOpen(html, 'reviews-filter-all')) && /min-h-10/.test(tagOpen(html, 'reviews-filter-dropped')));
+    assert(html.includes('3 reviews'));
+    assert(html.indexOf('Đấu Phá') < html.indexOf('Martial Peak'), 'in the order given (newest first)');
+    const empty = render(h(ReviewsPageView, { ...base, novels: [] }));
+    assert(/id="reviews-empty"/.test(empty) && empty.includes('Write a review'));
+    const none = render(h(ReviewsPageView, { ...base, query: 'zzz' }));
+    assert(/id="reviews-no-match"/.test(none));
+  });
+
+  test('the library header links to the Reviews page', () => {
+    const { ReviewsLink } = libraryMod;
+    const html = render(h(ReviewsLink));
+    assert(/id="library-reviews-btn"/.test(html) && /href="reviews\.html"/.test(html) && html.includes('Reviews'));
+  });
+
+  test('the Reviews page is a view shell mounting its React entry', () => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const shell = fsMod.readFileSync(pathMod.join(__dirname, '..', 'src', 'views', 'reviews.html'), 'utf8');
+    assert(/id="reviews-root"/.test(shell));
+    assert(/src="\.\.\/services\/storage\.js"/.test(shell));
+    assert(/src="\.\.\/components\/react\/reviews\/reviews-entry\.jsx"/.test(shell));
+  });
+
   for (const line of results) console.log(line);
   console.log(`--- React Component Render Test Suite: ${results.length - failures}/${results.length} passed ---`);
 

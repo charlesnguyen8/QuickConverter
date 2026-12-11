@@ -8,6 +8,7 @@ const APP_PAGES = {
   library: 'views/library.html',
   novel: 'views/novel.html',
   reader: 'views/reader.html',
+  reviews: 'views/reviews.html',
   settings: 'views/settings.html'
 };
 

@@ -61,6 +61,20 @@ function RecycleBinLink({ count }) {
   );
 }
 
+export function ReviewsLink() {
+  return (
+    <a
+      id="library-reviews-btn"
+      href="reviews.html"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-300 hover:text-white transition shadow-sm cursor-pointer"
+      title="Open your reviews"
+    >
+      <span aria-hidden="true" className="text-amber-400">★</span>
+      <span>Reviews</span>
+    </a>
+  );
+}
+
 const VIEW_MODE_KEY = 'quickconverter_library_view';
 const VIEW_MODES = ['cards', 'list'];
 
@@ -623,6 +637,7 @@ export default function LibraryView() {
             </span>
             <SyncStatusBadge />
             <AddBookButton />
+            <ReviewsLink />
             <RecycleBinLink count={binCount} />
             <SettingsLink />
           </div>
