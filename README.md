@@ -80,6 +80,13 @@ library lists your books with their download progress.
   synced, but are left out of the library, its search, tag counts and book count, and the popup.
   **Show hidden (N)** brings them back for a while, dimmed with a **Hidden** badge; use **Unhide**
   (⋮ menu, book page, or Select) to put a book back for good.
+- **Reviews** are your private notes on a book once you have finished or dropped it: on the book
+  page tap **Write a review** to give 1–5 stars (tap the lit star again to clear), mark it
+  **Finished** or **Dropped** (the chapter you stopped at is filled in from where you last read),
+  and write what you thought. Edit or delete it later. Library books show their stars and verdict;
+  **Sort** orders the library by recently added, title, rating or last reviewed, and the review
+  filter shows only reviewed, not reviewed, finished or dropped books (both remembered on each
+  device). **Reviews** in the library header lists all your reviews, newest first, with search.
 
 ### Save chapters
 
@@ -142,10 +149,10 @@ API keys stay on your computer and are never included in backups.
 ### Backup and sync
 
 - **Settings → Storage & Quota → Backup File** saves the whole library (books, chapters, name lists,
-  common lists, tags, reading positions, settings) to a `.json` file, or loads one (merged in, or replacing
+  common lists, tags, reviews, reading positions, settings) to a `.json` file, or loads one (merged in, or replacing
   everything).
 - **Google Drive Sync** keeps the extension and the Android app in step: it merges both sides,
-  keeping the newer version of each book, chapter, name list, common list, tag and reading position, and syncs by
+  keeping the newer version of each book, chapter, name list, common list, tag, review and reading position, and syncs by
   itself when the library opens, after changes and every 15 minutes. Data goes to the app's
   private folder in your Drive.
 
