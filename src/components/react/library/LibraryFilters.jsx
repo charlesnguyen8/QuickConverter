@@ -17,11 +17,25 @@ function tagsOf(novel) {
   return Array.isArray(novel && novel.tags) ? novel.tags : [];
 }
 
-export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [] } = {}) {
+export function visibleCount(rows) {
+  return (rows || []).filter(({ novel }) => !novel.hidden).length;
+}
+
+export function tagUsage(rows, showHidden) {
+  const counts = {};
+  (rows || []).forEach(({ novel }) => {
+    if (novel.hidden && !showHidden) return;
+    tagsOf(novel).forEach((id) => { counts[id] = (counts[id] || 0) + 1; });
+  });
+  return counts;
+}
+
+export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [], showHidden = false } = {}) {
   const known = new Map((tags || []).map((t) => [t.id, t]));
   const wanted = (tagIds || []).filter((id) => known.has(id));
   const q = fold(query);
   return (rows || []).filter(({ novel }) => {
+    if (novel.hidden && !showHidden) return false;
     const own = tagsOf(novel);
     if (!wanted.every((id) => own.indexOf(id) !== -1)) return false;
     if (!q) return true;
@@ -175,7 +189,35 @@ export function LibrarySelectToggle({ onClick }) {
   );
 }
 
-export function LibrarySelectBar({ count, total, allSelected, onSelectAll, onTags, onCancel }) {
+export function LibraryHiddenToggle({ count, shown, onChange }) {
+  if (!count) return null;
+  return (
+    <button
+      type="button"
+      id="library-show-hidden"
+      aria-pressed={!!shown}
+      title="Show the books you have hidden"
+      onClick={() => onChange(!shown)}
+      className={`inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border text-xs font-semibold transition cursor-pointer ${shown ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-800 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-700'}`}
+    >
+      <span>Show hidden ({count})</span>
+    </button>
+  );
+}
+
+export function AllHiddenNotice({ count, onShow }) {
+  return (
+    <div id="library-all-hidden" className="flex flex-col items-center gap-3 py-16 text-center">
+      <span className="text-sm font-semibold text-slate-200">All your books are hidden</span>
+      <span className="text-xs text-slate-400">{count === 1 ? '1 book is' : `${count} books are`} hidden from the library.</span>
+      <button type="button" id="library-all-hidden-show" onClick={onShow} className="min-h-10 px-4 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition cursor-pointer">
+        Show hidden
+      </button>
+    </div>
+  );
+}
+
+export function LibrarySelectBar({ count, total, allSelected, onSelectAll, onTags, onHide, onUnhide, onCancel }) {
   const everything = allSelected !== undefined ? allSelected : total > 0 && count >= total;
   return (
     <div id="library-select-bar" className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 p-2 rounded-xl bg-slate-900/95 backdrop-blur border border-indigo-500/40 shadow-2xl">
@@ -187,6 +229,16 @@ export function LibrarySelectBar({ count, total, allSelected, onSelectAll, onTag
         <button type="button" id="library-bulk-tags" onClick={onTags} disabled={count === 0} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 transition cursor-pointer">
           🏷 Tags
         </button>
+        {onHide ? (
+          <button type="button" id="library-bulk-hide" onClick={onHide} disabled={count === 0} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-slate-200 bg-slate-800 border border-slate-700 hover:bg-slate-700 disabled:opacity-40 transition cursor-pointer">
+            Hide
+          </button>
+        ) : null}
+        {onUnhide ? (
+          <button type="button" id="library-bulk-unhide" onClick={onUnhide} disabled={count === 0} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-slate-200 bg-slate-800 border border-slate-700 hover:bg-slate-700 disabled:opacity-40 transition cursor-pointer">
+            Unhide
+          </button>
+        ) : null}
         <button type="button" id="library-select-cancel" onClick={onCancel} className="min-h-10 px-3 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition cursor-pointer">
           Cancel
         </button>

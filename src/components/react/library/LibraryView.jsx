@@ -12,6 +12,10 @@ import {
   LibrarySearchBox,
   LibrarySelectBar,
   LibrarySelectToggle,
+  LibraryHiddenToggle,
+  AllHiddenNotice,
+  tagUsage,
+  visibleCount,
   TagFilterBar,
   filterLibraryRows,
   groupLibraryRows,
@@ -162,7 +166,15 @@ function openNovel(novel) {
   window.location.href = `novel.html?id=${encodeURIComponent(novel.id)}`;
 }
 
-export function NovelCardMenu({ novel, onDelete, onEditTags, onClose, placement = 'bottom-14 right-2' }) {
+function HiddenBadge() {
+  return (
+    <span data-hidden-badge="true" className="inline-flex items-center px-2 py-0.5 rounded-full border border-slate-500/60 bg-slate-900/80 text-[11px] font-semibold text-slate-300">
+      Hidden
+    </span>
+  );
+}
+
+export function NovelCardMenu({ novel, onDelete, onEditTags, onToggleHidden, onClose, placement = 'bottom-14 right-2' }) {
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={(e) => { e.stopPropagation(); onClose(); }} />
@@ -181,6 +193,15 @@ export function NovelCardMenu({ novel, onDelete, onEditTags, onClose, placement 
           >
             Edit tags
           </button>
+        ) : null}
+        {onToggleHidden ? (
+          <button
+            type="button"
+            role="menuitem"
+            id={`novel-hide-${novel.id}`}
+            onClick={() => { onClose(); onToggleHidden(novel); }}
+            className="min-h-10 px-3 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 transition cursor-pointer"
+          >{novel.hidden ? 'Unhide' : 'Hide'}</button>
         ) : null}
         <button
           type="button"
@@ -266,7 +287,7 @@ export async function loadLibrary(storage, { onNovels, onUsage, onBinCount }) {
   await Promise.all([purge, usage]);
 }
 
-export function NovelCard({ novel, stats, tags, onDelete, onEditTags, selecting, selected, onSelect }) {
+export function NovelCard({ novel, stats, tags, onDelete, onEditTags, onToggleHidden, selecting, selected, onSelect }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { total, percent, formattedSize } = novelProgress(novel, stats);
   const thumbnailSrc = coverSrc(novel.thumbnail);
@@ -274,7 +295,7 @@ export function NovelCard({ novel, stats, tags, onDelete, onEditTags, selecting,
 
   return (
     <div
-      className={`relative flex flex-col rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 hover:shadow-md transition shadow-sm group cursor-pointer`}
+      className={`relative flex flex-col rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 hover:shadow-md transition shadow-sm group cursor-pointer${novel.hidden ? ' opacity-60' : ''}`}
       title={`Click to view chapters for ${novel.title}`}
       onClick={() => (selecting ? onSelect(novel) : openNovel(novel))}
     >
@@ -299,6 +320,7 @@ export function NovelCard({ novel, stats, tags, onDelete, onEditTags, selecting,
           <h3 className="font-bold text-sm text-slate-100 group-hover:text-indigo-300 transition line-clamp-2 leading-snug">
             {novel.title}
           </h3>
+          {novel.hidden ? <div className="mt-2"><HiddenBadge /></div> : null}
           <TagChips tagIds={novel.tags} tags={tags} className="mt-2" />
           {continueLink ? (
             <a
@@ -336,19 +358,19 @@ export function NovelCard({ novel, stats, tags, onDelete, onEditTags, selecting,
       ) : (
         <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="absolute bottom-2 right-2" />
       )}
-      {menuOpen && !selecting ? <NovelCardMenu novel={novel} onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
+      {menuOpen && !selecting ? <NovelCardMenu novel={novel} onDelete={onDelete || (() => {})} onEditTags={onEditTags} onToggleHidden={onToggleHidden} onClose={() => setMenuOpen(false)} /> : null}
     </div>
   );
 }
 
-export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, selecting, selected, onSelect }) {
+export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, onToggleHidden, selecting, selected, onSelect }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { downloaded, total, percent, formattedSize } = novelProgress(novel, stats);
   const continueLink = selecting ? null : continueHref(novel);
 
   return (
     <li
-      className={`relative flex items-center gap-3 p-2.5 sm:p-3 rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 transition shadow-sm group cursor-pointer`}
+      className={`relative flex items-center gap-3 p-2.5 sm:p-3 rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 transition shadow-sm group cursor-pointer${novel.hidden ? ' opacity-60' : ''}`}
       title={`Click to view chapters for ${novel.title}`}
       onClick={() => (selecting ? onSelect(novel) : openNovel(novel))}
     >
@@ -366,6 +388,7 @@ export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, selecti
         <h3 className="font-bold text-sm text-slate-100 group-hover:text-indigo-300 transition line-clamp-1 leading-snug">
           {novel.title}
         </h3>
+        {novel.hidden ? <div><HiddenBadge /></div> : null}
         <TagChips tagIds={novel.tags} tags={tags} />
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex-1 min-w-[3rem] bg-slate-700/60 rounded-full h-1.5 overflow-hidden">
@@ -396,7 +419,7 @@ export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, selecti
       ) : (
         <MenuButton novel={novel} open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} className="flex-shrink-0 self-start" />
       )}
-      {menuOpen && !selecting ? <NovelCardMenu novel={novel} placement="top-12 right-2" onDelete={onDelete || (() => {})} onEditTags={onEditTags} onClose={() => setMenuOpen(false)} /> : null}
+      {menuOpen && !selecting ? <NovelCardMenu novel={novel} placement="top-12 right-2" onDelete={onDelete || (() => {})} onEditTags={onEditTags} onToggleHidden={onToggleHidden} onClose={() => setMenuOpen(false)} /> : null}
     </li>
   );
 }
@@ -414,6 +437,7 @@ export default function LibraryView() {
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
   const [viewMode, setViewMode] = useState(() => readLibraryViewMode());
   const [showBin, setShowBin] = useState(() => typeof window !== 'undefined' && !!window.location && window.location.hash === '#recycle-bin');
 
@@ -489,6 +513,19 @@ export default function LibraryView() {
     setSelectedIds(new Set());
   }, []);
 
+  const setHidden = useCallback(async (novelIds, hidden) => {
+    const storage = typeof window !== 'undefined' ? window.StorageService : null;
+    if (!storage || typeof storage.setNovelsHidden !== 'function') return;
+    try {
+      await storage.setNovelsHidden(novelIds, hidden);
+    } catch (err) {
+      console.error('Error hiding books:', err);
+    }
+    load();
+  }, [load]);
+
+  const toggleHidden = useCallback((novel) => setHidden([novel.id], !novel.hidden), [setHidden]);
+
   const leaveBin = useCallback(() => {
     if (window.location.hash === '#recycle-bin') window.history.back();
     setShowBin(false);
@@ -496,11 +533,16 @@ export default function LibraryView() {
 
   const count = novels.length;
   const knownTagIds = filter.tagIds.filter((id) => tags.some((t) => t.id === id));
-  const shown = filterLibraryRows(novels, { query, tagIds: knownTagIds, tags });
-  const narrowed = shown.length !== count;
-  const usage = {};
-  novels.forEach(({ novel }) => (novel.tags || []).forEach((id) => { usage[id] = (usage[id] || 0) + 1; }));
-  const selectedNovels = novels.filter(({ novel }) => selectedIds.has(novel.id)).map(({ novel }) => novel);
+  const shown = filterLibraryRows(novels, { query, tagIds: knownTagIds, tags, showHidden });
+  const visible = visibleCount(novels);
+  const hiddenTotal = count - visible;
+  const narrowed = shown.length !== (showHidden ? count : visible);
+  const usage = tagUsage(novels, showHidden);
+  const selectedNovels = shown.filter(({ novel }) => selectedIds.has(novel.id)).map(({ novel }) => novel);
+  const bulkHide = (hidden) => {
+    setHidden(selectedNovels.map((n) => n.id), hidden);
+    setSelectedIds(new Set());
+  };
   const allShownSelected = shown.length > 0 && shown.every(({ novel }) => selectedIds.has(novel.id));
   const toggleAllShown = () => setSelectedIds((prev) => {
     const next = new Set(prev);
@@ -511,6 +553,7 @@ export default function LibraryView() {
     tags,
     onDelete: setPendingDelete,
     onEditTags: setTagging,
+    onToggleHidden: toggleHidden,
     selecting,
     selected: selectedIds.has(novel.id),
     onSelect: toggleSelected
@@ -524,7 +567,7 @@ export default function LibraryView() {
       {rows.map(({ novel, stats }) => <NovelCard key={novel.id} novel={novel} stats={stats} {...bookProps(novel)} />)}
     </div>
   ));
-  const countText = `${count} Novel${count === 1 ? '' : 's'} Managed`;
+  const countText = `${visible} Novel${visible === 1 ? '' : 's'} Managed`;
   const diskText = diskUsage ? `Disk: ${diskUsage.formatted}` : 'Disk: Available';
   const diskTitle = diskUsage
     ? `Browser Storage: ${diskUsage.formatted} used across ${diskUsage.totalDownloadedChapters} saved chapters${diskUsage.formattedQuota ? ` • Quota: ~${diskUsage.formattedQuota}` : ''}${diskUsage.percentOfQuota ? ` (${diskUsage.percentOfQuota}%)` : ''}`
@@ -585,16 +628,19 @@ export default function LibraryView() {
                 <LibrarySearchBox value={query} onChange={setQuery} />
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
                   {selecting ? null : <LibrarySelectToggle onClick={() => setSelecting(true)} />}
+                  <LibraryHiddenToggle count={hiddenTotal} shown={showHidden} onChange={setShowHidden} />
                   {tags.length > 0 ? <LibraryGroupToggle grouped={filter.grouped} onChange={(grouped) => changeFilter({ ...filter, grouped })} /> : null}
                   <LibraryViewToggle mode={viewMode} onChange={chooseView} />
                 </div>
               </div>
               <TagFilterBar tags={tags} selected={knownTagIds} onToggle={toggleFilterTag} onClear={() => changeFilter({ ...filter, tagIds: [] })} />
               {narrowed ? (
-                <span id="library-shown-count" className="text-xs text-slate-400">Showing {shown.length} of {count}</span>
+                <span id="library-shown-count" className="text-xs text-slate-400">Showing {shown.length} of {showHidden ? count : visible}</span>
               ) : null}
             </div>
-            {shown.length === 0 ? (
+            {visible === 0 && !showHidden ? (
+              <AllHiddenNotice count={hiddenTotal} onShow={() => setShowHidden(true)} />
+            ) : shown.length === 0 ? (
               <div id="library-no-match" className="py-16 text-center text-sm text-slate-400">No books match.</div>
             ) : filter.grouped && tags.length > 0 ? (
               <div id="library-grid" className="flex flex-col gap-6">
@@ -608,11 +654,13 @@ export default function LibraryView() {
             ) : renderBooks(shown, 'library-grid')}
             {selecting ? (
               <LibrarySelectBar
-                count={selectedIds.size}
+                count={selectedNovels.length}
                 total={shown.length}
                 allSelected={allShownSelected}
                 onSelectAll={toggleAllShown}
                 onTags={() => setBulkOpen(true)}
+                onHide={() => bulkHide(true)}
+                onUnhide={showHidden ? () => bulkHide(false) : undefined}
                 onCancel={stopSelecting}
               />
             ) : null}
