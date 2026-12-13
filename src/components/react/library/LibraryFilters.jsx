@@ -25,10 +25,15 @@ export function visibleCount(rows) {
   return (rows || []).filter(({ novel }) => !novel.hidden).length;
 }
 
-export function tagUsage(rows, showHidden) {
+export function libraryPage(hash) {
+  if (hash === '#recycle-bin') return 'bin';
+  if (hash === '#hidden') return 'hidden';
+  return '';
+}
+
+export function tagUsage(rows) {
   const counts = {};
   (rows || []).forEach(({ novel }) => {
-    if (novel.hidden && !showHidden) return;
     tagsOf(novel).forEach((id) => { counts[id] = (counts[id] || 0) + 1; });
   });
   return counts;
@@ -57,12 +62,12 @@ export function sortLibraryRows(rows, sort) {
   return list.map(({ row }) => row);
 }
 
-export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [], showHidden = false, review = 'all' } = {}) {
+export function filterLibraryRows(rows, { query = '', tagIds = [], tags = [], hiddenOnly = false, review = 'all' } = {}) {
   const known = new Map((tags || []).map((t) => [t.id, t]));
   const wanted = (tagIds || []).filter((id) => known.has(id));
   const q = fold(query);
   return (rows || []).filter(({ novel }) => {
-    if (novel.hidden && !showHidden) return false;
+    if (!!novel.hidden !== hiddenOnly) return false;
     if (!matchesReview(novel, review)) return false;
     const own = tagsOf(novel);
     if (!wanted.every((id) => own.indexOf(id) !== -1)) return false;
@@ -263,30 +268,55 @@ export function LibrarySelectToggle({ onClick }) {
   );
 }
 
-export function LibraryHiddenToggle({ count, shown, onChange }) {
+export function HiddenLink({ count }) {
   if (!count) return null;
   return (
-    <button
-      type="button"
-      id="library-show-hidden"
-      aria-pressed={!!shown}
-      title="Show the books you have hidden"
-      onClick={() => onChange(!shown)}
-      className={`inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl border text-xs font-semibold transition cursor-pointer ${shown ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-800 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-700'}`}
+    <a
+      id="library-hidden-btn"
+      href="#hidden"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-300 hover:text-white transition shadow-sm cursor-pointer"
+      title="Open your hidden books"
     >
-      <span>Show hidden ({count})</span>
-    </button>
+      <span>Hidden</span>
+      <span className="px-1.5 rounded-full bg-slate-700 text-[10px] font-mono">{count}</span>
+    </a>
   );
 }
 
-export function AllHiddenNotice({ count, onShow }) {
+export function HiddenViewHeader({ count, onBack }) {
+  return (
+    <div id="library-hidden-view" className="flex items-center gap-2 flex-wrap">
+      <button
+        type="button"
+        id="hidden-back-btn"
+        onClick={onBack}
+        className="min-h-10 px-3 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800 border border-slate-700 hover:bg-slate-700 transition cursor-pointer"
+      >
+        ← Library
+      </button>
+      <h2 className="text-lg font-bold text-slate-100">Hidden books</h2>
+      <span className="ml-auto text-xs text-slate-400">{count === 1 ? '1 book' : `${count} books`}</span>
+    </div>
+  );
+}
+
+export function HiddenEmptyNotice() {
+  return (
+    <div id="library-hidden-empty" className="flex flex-col items-center gap-2 py-16 text-center">
+      <span className="text-sm font-semibold text-slate-200">No hidden books</span>
+      <span className="text-xs text-slate-400">Hide a book from its ⋮ menu in the library.</span>
+    </div>
+  );
+}
+
+export function AllHiddenNotice({ count }) {
   return (
     <div id="library-all-hidden" className="flex flex-col items-center gap-3 py-16 text-center">
       <span className="text-sm font-semibold text-slate-200">All your books are hidden</span>
       <span className="text-xs text-slate-400">{count === 1 ? '1 book is' : `${count} books are`} hidden from the library.</span>
-      <button type="button" id="library-all-hidden-show" onClick={onShow} className="min-h-10 px-4 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition cursor-pointer">
-        Show hidden
-      </button>
+      <a id="library-all-hidden-show" href="#hidden" className="inline-flex items-center min-h-10 px-4 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition cursor-pointer">
+        See hidden books
+      </a>
     </div>
   );
 }

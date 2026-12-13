@@ -77,9 +77,10 @@ library lists your books with their download progress.
   "No tags". The tag filter and grouping are remembered on each device.
 - **Hide** books you want out of the way: from a book's **⋮** menu, the book page (**Hide** next to
   Tags) or many at once (**Select**, tick books, **Hide**). Hidden books stay saved, readable and
-  synced, but are left out of the library, its search, tag counts and book count, and the popup.
-  **Show hidden (N)** brings them back for a while, dimmed with a **Hidden** badge; use **Unhide**
-  (⋮ menu, book page, or Select) to put a book back for good.
+  synced, but are left out of the library, its search, tag groups and book count, and the popup.
+  They have their own view: **Hidden** in the library header (shown once you hide a book) lists only
+  hidden books, with the same search, tags, sorting and Select. Use **Unhide** (⋮ menu, book page, or
+  Select in the Hidden view) to put a book back.
 - **Reviews** are your private notes on a book once you have finished or dropped it: on the book
   page tap **Write a review** to give 1–5 stars (tap the lit star again to clear), mark it
   **Finished** or **Dropped** (the chapter you stopped at is filled in from where you last read),

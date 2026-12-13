@@ -2507,35 +2507,52 @@ async function testAsync(name, fn) {
 
   const withHidden = [...shelf, { novel: { id: 'h', title: 'Hidden Martial Book', tags: ['t2'], hidden: true }, stats: {} }];
 
-  test('hidden books stay out of the library, its search and tag filter, unless Show hidden is on', () => {
+  test('hidden books stay out of the library, its search and tag filter; the Hidden view has only them', () => {
     const { filterLibraryRows } = filtersMod;
     assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: '', tagIds: [], tags: tagRows })), ['a', 'b', 'c', 'd']);
     assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: 'martial', tagIds: [], tags: tagRows })), ['b']);
     assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: '', tagIds: ['t2'], tags: tagRows })), ['a', 'b']);
-    assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: 'martial', tagIds: [], tags: tagRows, showHidden: true })), ['b', 'h']);
-    assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: '', tagIds: [], tags: tagRows, showHidden: true })), ['a', 'b', 'c', 'd', 'h']);
+    assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: '', tagIds: [], tags: tagRows, hiddenOnly: true })), ['h'], 'never mixed with the others');
+    assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: 'martial', tagIds: ['t2'], tags: tagRows, hiddenOnly: true })), ['h'], 'search and tags work there');
+    assert.deepStrictEqual(ids(filterLibraryRows(withHidden, { query: 'peak', tagIds: [], tags: tagRows, hiddenOnly: true })), []);
   });
 
-  test('tag counts and the book count leave hidden books out unless they are shown', () => {
+  test('the book count leaves hidden books out, and a tag counts every book it would come off', () => {
     const { tagUsage, visibleCount } = filtersMod;
-    assert.deepStrictEqual(tagUsage(withHidden, false), { t2: 2, t1: 1, t3: 1 });
-    assert.deepStrictEqual(tagUsage(withHidden, true), { t2: 3, t1: 1, t3: 1 });
     assert.strictEqual(visibleCount(withHidden), 4);
+    assert.deepStrictEqual(tagUsage(withHidden), { t2: 3, t1: 1, t3: 1 }, 'deleting a tag also takes it off hidden books');
   });
 
-  test('Show hidden appears only when books are hidden, with how many', () => {
-    const { LibraryHiddenToggle } = filtersMod;
-    const html = tagButton(render(h(LibraryHiddenToggle, { count: 2, shown: false, onChange() {} })), 'library-show-hidden');
-    assert(html.includes('Show hidden') && html.includes('2') && /aria-pressed="false"/.test(html) && /min-h-10/.test(html));
-    assert(/aria-pressed="true"/.test(render(h(LibraryHiddenToggle, { count: 2, shown: true, onChange() {} }))));
-    assert.strictEqual(render(h(LibraryHiddenToggle, { count: 0, shown: false, onChange() {} })), '');
+  test('the library header links to the Hidden view only when books are hidden, with how many', () => {
+    const { HiddenLink } = filtersMod;
+    const html = render(h(HiddenLink, { count: 2 }));
+    assert(/id="library-hidden-btn"/.test(html) && /href="#hidden"/.test(html) && html.includes('Hidden') && html.includes('2'));
+    assert.strictEqual(render(h(HiddenLink, { count: 0 })), '');
   });
 
-  test('when every book is hidden the library says so and offers Show hidden', () => {
+  test('the Hidden view is its own page, like the Recycle Bin', () => {
+    const { libraryPage } = filtersMod;
+    assert.strictEqual(libraryPage('#hidden'), 'hidden');
+    assert.strictEqual(libraryPage('#recycle-bin'), 'bin');
+    assert.strictEqual(libraryPage(''), '');
+    assert.strictEqual(libraryPage('#other'), '');
+  });
+
+  test('the Hidden view has a title, how many books, and a way back to the library', () => {
+    const { HiddenViewHeader, HiddenEmptyNotice } = filtersMod;
+    const html = render(h(HiddenViewHeader, { count: 2, onBack() {} }));
+    assert(/id="library-hidden-view"/.test(html) && html.includes('Hidden books') && html.includes('2 books'));
+    assert(/min-h-10/.test(tagButton(html, 'hidden-back-btn')) && tagButton(html, 'hidden-back-btn').includes('Library'));
+    assert(render(h(HiddenViewHeader, { count: 1, onBack() {} })).includes('1 book<'));
+    assert(/id="library-hidden-empty"/.test(render(h(HiddenEmptyNotice))) && render(h(HiddenEmptyNotice)).includes('No hidden books'));
+  });
+
+  test('when every book is hidden the library says so and offers the Hidden view', () => {
     const { AllHiddenNotice } = filtersMod;
-    const html = render(h(AllHiddenNotice, { count: 3, onShow() {} }));
+    const html = render(h(AllHiddenNotice, { count: 3 }));
     assert(/id="library-all-hidden"/.test(html) && html.includes('All your books are hidden'));
-    assert(/min-h-10/.test(tagButton(html, 'library-all-hidden-show')));
+    const link = (html.match(/<a[^>]*id="library-all-hidden-show"[^>]*>/) || [''])[0];
+    assert(/href="#hidden"/.test(link) && /min-h-10/.test(link));
   });
 
   test('the library ⋮ menu offers Hide, or Unhide on a hidden book', () => {
@@ -2546,27 +2563,24 @@ async function testAsync(name, fn) {
     assert(/>Unhide</.test(unhide));
   });
 
-  test('a hidden book shown in the library is dimmed with a Hidden badge', () => {
+  test('a hidden book looks like any other book in the Hidden view', () => {
     const { NovelCard, NovelListRow } = libraryMod;
     [NovelCard, NovelListRow].forEach((View) => {
-      const shownHidden = render(h(View, { novel: { id: 'n1', title: 'Book', hidden: true }, stats: {}, tags: tagRows }));
-      assert(/data-hidden-badge="true"/.test(shownHidden) && shownHidden.includes('Hidden'));
-      assert(/opacity-60/.test(shownHidden), 'dimmed');
-      const normal = render(h(View, { novel: { id: 'n1', title: 'Book' }, stats: {}, tags: tagRows }));
-      assert(!/data-hidden-badge/.test(normal) && !/opacity-60/.test(normal));
+      const book = { id: 'n1', title: 'Book' };
+      const props = { stats: {}, tags: tagRows };
+      assert.strictEqual(render(h(View, { ...props, novel: { ...book, hidden: true } })), render(h(View, { ...props, novel: book })));
     });
   });
 
-  test('the selection bar offers Hide, and Unhide when hidden books are shown', () => {
+  test('the selection bar offers Hide in the library and Unhide in the Hidden view', () => {
     const { LibrarySelectBar } = filtersMod;
-    const base = { count: 2, total: 4, onSelectAll() {}, onTags() {}, onCancel() {}, onHide() {} };
-    const html = render(h(LibrarySelectBar, base));
-    assert(/min-h-10/.test(tagButton(html, 'library-bulk-hide')));
-    assert(!/library-bulk-unhide/.test(html), 'no Unhide while hidden books are out of sight');
-    const both = render(h(LibrarySelectBar, { ...base, onUnhide() {} }));
-    assert(/min-h-10/.test(tagButton(both, 'library-bulk-unhide')));
-    const none = render(h(LibrarySelectBar, { ...base, count: 0, onUnhide() {} }));
-    assert(/\sdisabled=""/.test(tagOpen(none, 'library-bulk-hide')) && /\sdisabled=""/.test(tagOpen(none, 'library-bulk-unhide')));
+    const base = { count: 2, total: 4, onSelectAll() {}, onTags() {}, onCancel() {} };
+    const library = render(h(LibrarySelectBar, { ...base, onHide() {} }));
+    assert(/min-h-10/.test(tagButton(library, 'library-bulk-hide')) && !/library-bulk-unhide/.test(library));
+    const hidden = render(h(LibrarySelectBar, { ...base, onUnhide() {} }));
+    assert(/min-h-10/.test(tagButton(hidden, 'library-bulk-unhide')) && !/library-bulk-hide/.test(hidden));
+    assert(/\sdisabled=""/.test(tagOpen(render(h(LibrarySelectBar, { ...base, count: 0, onHide() {} })), 'library-bulk-hide')));
+    assert(/\sdisabled=""/.test(tagOpen(render(h(LibrarySelectBar, { ...base, count: 0, onUnhide() {} })), 'library-bulk-unhide')));
   });
 
   test('the popup book list and its count leave hidden books out', () => {

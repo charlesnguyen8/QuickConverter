@@ -13,7 +13,10 @@ import {
   LibrarySearchBox,
   LibrarySelectBar,
   LibrarySelectToggle,
-  LibraryHiddenToggle,
+  HiddenLink,
+  HiddenViewHeader,
+  HiddenEmptyNotice,
+  libraryPage,
   LibrarySortMenu,
   ReviewFilterMenu,
   readLibrarySort,
@@ -197,14 +200,6 @@ function ReviewLine({ novel }) {
   );
 }
 
-function HiddenBadge() {
-  return (
-    <span data-hidden-badge="true" className="inline-flex items-center px-2 py-0.5 rounded-full border border-slate-500/60 bg-slate-900/80 text-[11px] font-semibold text-slate-300">
-      Hidden
-    </span>
-  );
-}
-
 export function NovelCardMenu({ novel, onDelete, onEditTags, onToggleHidden, onClose, placement = 'bottom-14 right-2' }) {
   return (
     <>
@@ -326,7 +321,7 @@ export function NovelCard({ novel, stats, tags, onDelete, onEditTags, onToggleHi
 
   return (
     <div
-      className={`relative flex flex-col rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 hover:shadow-md transition shadow-sm group cursor-pointer${novel.hidden ? ' opacity-60' : ''}`}
+      className={`relative flex flex-col rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 hover:shadow-md transition shadow-sm group cursor-pointer`}
       title={`Click to view chapters for ${novel.title}`}
       onClick={() => (selecting ? onSelect(novel) : openNovel(novel))}
     >
@@ -351,7 +346,6 @@ export function NovelCard({ novel, stats, tags, onDelete, onEditTags, onToggleHi
           <h3 className="font-bold text-sm text-slate-100 group-hover:text-indigo-300 transition line-clamp-2 leading-snug">
             {novel.title}
           </h3>
-          {novel.hidden ? <div className="mt-2"><HiddenBadge /></div> : null}
           <div className="mt-2 empty:hidden"><ReviewLine novel={novel} /></div>
           <TagChips tagIds={novel.tags} tags={tags} className="mt-2" />
           {continueLink ? (
@@ -402,7 +396,7 @@ export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, onToggl
 
   return (
     <li
-      className={`relative flex items-center gap-3 p-2.5 sm:p-3 rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 transition shadow-sm group cursor-pointer${novel.hidden ? ' opacity-60' : ''}`}
+      className={`relative flex items-center gap-3 p-2.5 sm:p-3 rounded-lg border ${selected ? 'border-indigo-400 ring-2 ring-indigo-500/60' : 'border-slate-800'} bg-slate-800/80 hover:border-indigo-500/60 hover:bg-slate-800 transition shadow-sm group cursor-pointer`}
       title={`Click to view chapters for ${novel.title}`}
       onClick={() => (selecting ? onSelect(novel) : openNovel(novel))}
     >
@@ -420,7 +414,6 @@ export function NovelListRow({ novel, stats, tags, onDelete, onEditTags, onToggl
         <h3 className="font-bold text-sm text-slate-100 group-hover:text-indigo-300 transition line-clamp-1 leading-snug">
           {novel.title}
         </h3>
-        {novel.hidden ? <div><HiddenBadge /></div> : null}
         <ReviewLine novel={novel} />
         <TagChips tagIds={novel.tags} tags={tags} />
         <div className="flex items-center gap-2 min-w-0">
@@ -470,10 +463,12 @@ export default function LibraryView() {
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [showHidden, setShowHidden] = useState(false);
+  const [hiddenFilter, setHiddenFilter] = useState({ tagIds: [], review: 'all' });
   const [order, setOrder] = useState(() => readLibrarySort());
   const [viewMode, setViewMode] = useState(() => readLibraryViewMode());
-  const [showBin, setShowBin] = useState(() => typeof window !== 'undefined' && !!window.location && window.location.hash === '#recycle-bin');
+  const [page, setPage] = useState(() => (typeof window !== 'undefined' && window.location ? libraryPage(window.location.hash) : ''));
+  const showBin = page === 'bin';
+  const hiddenView = page === 'hidden';
 
   const load = useCallback(async () => {
     const storage = typeof window !== 'undefined' ? window.StorageService : null;
@@ -501,10 +496,18 @@ export default function LibraryView() {
   }, [load]);
 
   useEffect(() => {
-    const onHash = () => setShowBin(window.location.hash === '#recycle-bin');
+    const onHash = () => setPage(libraryPage(window.location.hash));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  useEffect(() => {
+    setQuery('');
+    setHiddenFilter({ tagIds: [], review: 'all' });
+    setSelecting(false);
+    setSelectedIds(new Set());
+    if (page) window.scrollTo(0, 0);
+  }, [page]);
 
   const confirmDelete = useCallback(async () => {
     const novel = pendingDelete;
@@ -529,10 +532,10 @@ export default function LibraryView() {
     saveLibraryFilter(next);
   }, []);
 
-  const toggleFilterTag = useCallback((tag) => {
-    const on = filter.tagIds.indexOf(tag.id) !== -1;
-    changeFilter({ ...filter, tagIds: on ? filter.tagIds.filter((id) => id !== tag.id) : [...filter.tagIds, tag.id] });
-  }, [filter, changeFilter]);
+  const chosenTagIds = hiddenView ? hiddenFilter.tagIds : filter.tagIds;
+  const chosenReview = hiddenView ? hiddenFilter.review : order.review;
+  const changeTagIds = (tagIds) => (hiddenView ? setHiddenFilter({ ...hiddenFilter, tagIds }) : changeFilter({ ...filter, tagIds }));
+  const toggleFilterTag = (tag) => changeTagIds(chosenTagIds.indexOf(tag.id) !== -1 ? chosenTagIds.filter((id) => id !== tag.id) : [...chosenTagIds, tag.id]);
 
   const toggleSelected = useCallback((novel) => {
     setSelectedIds((prev) => {
@@ -560,20 +563,22 @@ export default function LibraryView() {
 
   const toggleHidden = useCallback((novel) => setHidden([novel.id], !novel.hidden), [setHidden]);
 
-  const leaveBin = useCallback(() => {
-    if (window.location.hash === '#recycle-bin') window.history.back();
-    setShowBin(false);
+  const leavePage = useCallback(() => {
+    if (window.history.length > 1) window.history.back();
+    else window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    setPage('');
   }, []);
 
   const count = novels.length;
-  const knownTagIds = filter.tagIds.filter((id) => tags.some((t) => t.id === id));
-  const shown = sortLibraryRows(filterLibraryRows(novels, { query, tagIds: knownTagIds, tags, showHidden, review: order.review }), order.sort);
-  const anyReview = novels.some(({ novel }) => !!liveReview(novel));
+  const knownTagIds = chosenTagIds.filter((id) => tags.some((t) => t.id === id));
+  const shown = sortLibraryRows(filterLibraryRows(novels, { query, tagIds: knownTagIds, tags, hiddenOnly: hiddenView, review: chosenReview }), order.sort);
+  const anyReview = novels.some(({ novel }) => !!novel.hidden === hiddenView && !!liveReview(novel));
   const changeOrder = (next) => { setOrder(next); saveLibrarySort(next); };
+  const changeReview = (review) => (hiddenView ? setHiddenFilter({ ...hiddenFilter, review }) : changeOrder({ ...order, review }));
   const visible = visibleCount(novels);
   const hiddenTotal = count - visible;
-  const narrowed = shown.length !== (showHidden ? count : visible);
-  const usage = tagUsage(novels, showHidden);
+  const inView = hiddenView ? hiddenTotal : visible;
+  const usage = tagUsage(novels);
   const selectedNovels = shown.filter(({ novel }) => selectedIds.has(novel.id)).map(({ novel }) => novel);
   const bulkHide = (hidden) => {
     setHidden(selectedNovels.map((n) => n.id), hidden);
@@ -638,6 +643,7 @@ export default function LibraryView() {
             <SyncStatusBadge />
             <AddBookButton />
             <ReviewsLink />
+            <HiddenLink count={hiddenTotal} />
             <RecycleBinLink count={binCount} />
             <SettingsLink />
           </div>
@@ -646,7 +652,7 @@ export default function LibraryView() {
 
       <main className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 sm:py-8 flex-1 flex flex-col gap-6">
         {showBin ? (
-          <RecycleBinPage onBack={leaveBin} onChanged={load} />
+          <RecycleBinPage onBack={leavePage} onChanged={load} />
         ) : loaded && count === 0 ? (
           <div id="library-grid" className="flex flex-col items-center justify-center py-24 text-center">
             <div className="w-16 h-16 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-3xl mb-4">
@@ -660,25 +666,25 @@ export default function LibraryView() {
           </div>
         ) : (
           <>
+            {hiddenView ? <HiddenViewHeader count={hiddenTotal} onBack={leavePage} /> : null}
             <div className="flex flex-col gap-3 -mb-2">
               <div className="flex flex-wrap items-center gap-2">
                 <LibrarySearchBox value={query} onChange={setQuery} />
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
                   {selecting ? null : <LibrarySelectToggle onClick={() => setSelecting(true)} />}
-                  <LibraryHiddenToggle count={hiddenTotal} shown={showHidden} onChange={setShowHidden} />
                   <LibrarySortMenu value={order.sort} onChange={(sort) => changeOrder({ ...order, sort })} />
-                  {anyReview || order.review !== 'all' ? <ReviewFilterMenu value={order.review} onChange={(review) => changeOrder({ ...order, review })} /> : null}
+                  {anyReview || chosenReview !== 'all' ? <ReviewFilterMenu value={chosenReview} onChange={changeReview} /> : null}
                   {tags.length > 0 ? <LibraryGroupToggle grouped={filter.grouped} onChange={(grouped) => changeFilter({ ...filter, grouped })} /> : null}
                   <LibraryViewToggle mode={viewMode} onChange={chooseView} />
                 </div>
               </div>
-              <TagFilterBar tags={tags} selected={knownTagIds} onToggle={toggleFilterTag} onClear={() => changeFilter({ ...filter, tagIds: [] })} />
-              {narrowed ? (
-                <span id="library-shown-count" className="text-xs text-slate-400">Showing {shown.length} of {showHidden ? count : visible}</span>
+              <TagFilterBar tags={tags} selected={knownTagIds} onToggle={toggleFilterTag} onClear={() => changeTagIds([])} />
+              {shown.length !== inView ? (
+                <span id="library-shown-count" className="text-xs text-slate-400">Showing {shown.length} of {inView}</span>
               ) : null}
             </div>
-            {visible === 0 && !showHidden ? (
-              <AllHiddenNotice count={hiddenTotal} onShow={() => setShowHidden(true)} />
+            {!loaded ? null : inView === 0 ? (
+              hiddenView ? <HiddenEmptyNotice /> : <AllHiddenNotice count={hiddenTotal} />
             ) : shown.length === 0 ? (
               <div id="library-no-match" className="py-16 text-center text-sm text-slate-400">No books match.</div>
             ) : filter.grouped && tags.length > 0 ? (
@@ -698,8 +704,8 @@ export default function LibraryView() {
                 allSelected={allShownSelected}
                 onSelectAll={toggleAllShown}
                 onTags={() => setBulkOpen(true)}
-                onHide={() => bulkHide(true)}
-                onUnhide={showHidden ? () => bulkHide(false) : undefined}
+                onHide={hiddenView ? undefined : () => bulkHide(true)}
+                onUnhide={hiddenView ? () => bulkHide(false) : undefined}
                 onCancel={stopSelecting}
               />
             ) : null}
