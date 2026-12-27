@@ -123,7 +123,8 @@ Open any saved chapter. In the reader:
   between chapters and keeping the screen on.
 - **Dictionary conversion** (per book) converts Chinese chapters to Vietnamese with the bundled
   QuickTranslator dictionaries, offline. Tap a phrase to see its Hán Việt reading and Lạc Việt
-  dictionary entry.
+  dictionary entry. The **‹ ›** arrows grow the selection one phrase or mark at a time, so you can
+  save a full name such as 伊恩 · 迪特里希.
 - **Name List** keeps the names for a book (and Locked/Soft glossaries for AI translation); names
   are highlighted in the text. Tick **Select** on entries (any tab, or Select all) to send them to
   **Add to prompt** (a prompt you paste into any AI to translate the terms) or **Add to common

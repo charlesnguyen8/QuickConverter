@@ -7,6 +7,7 @@ import {
   chapterSourceText,
   paragraphsFromLines,
   canExtendPhrase,
+  extendPhrase,
   phraseOptions,
   phraseRange,
   phraseSaveKind,
@@ -173,7 +174,7 @@ export default function ReaderChapter() {
   useEffect(() => { setSelected(null); }, [params.id, params.ch]);
 
   const selectedParagraph = selected && detailed ? detailed[selected.p] || null : null;
-  const selectedPhrase = selectedParagraph ? phraseRange(selectedParagraph, selected.from, selected.to) : null;
+  const selectedPhrase = selectedParagraph ? phraseRange(selectedParagraph, selected.from, selected.to, selected) : null;
   const [lacViet, setLacViet] = useState({ status: 'idle', dict: null });
   const phraseOpen = !!selectedPhrase;
   useEffect(() => {
@@ -196,15 +197,10 @@ export default function ReaderChapter() {
     () => (lacViet.status === 'ready' ? (source) => lookupDefinitions(lacViet.dict, source) : undefined),
     [lacViet]
   );
-  const canExtendLeft = !!selectedParagraph && canExtendPhrase(selectedParagraph, selected.from, selected.to, 'left');
-  const canExtendRight = !!selectedParagraph && canExtendPhrase(selectedParagraph, selected.from, selected.to, 'right');
+  const canExtendLeft = !!selectedParagraph && canExtendPhrase(selectedParagraph, selected.from, selected.to, 'left', selected);
+  const canExtendRight = !!selectedParagraph && canExtendPhrase(selectedParagraph, selected.from, selected.to, 'right', selected);
   const extendSelection = (direction) => {
-    if (direction === 'left' ? !canExtendLeft : !canExtendRight) return;
-    setSelected((prev) => (prev ? {
-      ...prev,
-      from: direction === 'left' ? prev.from - 1 : prev.from,
-      to: direction === 'right' ? prev.to + 1 : prev.to
-    } : prev));
+    setSelected((prev) => (prev && detailed ? extendPhrase(detailed[prev.p], prev, direction) || prev : prev));
   };
   const [libraryNames, setLibraryNames] = useState({ novelId: null, list: [], locked: [] });
   const libraryNovelId = novel ? novel.id : null;

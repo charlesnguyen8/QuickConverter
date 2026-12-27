@@ -44,8 +44,8 @@ export default function ReaderPhrasePopover({ phrase, options = [], saving = fal
             type="button"
             disabled={!canExtendLeft}
             onClick={onExtendLeft}
-            aria-label="Extend selection to the previous chunk"
-            title="Extend selection to the previous chunk"
+            aria-label="Extend selection to the previous chunk or mark"
+            title="Extend selection to the previous chunk or mark"
             className={`${BTN} w-10 px-0 text-slate-300 bg-slate-800 border border-slate-700 hover:bg-slate-700`}
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
@@ -68,8 +68,8 @@ export default function ReaderPhrasePopover({ phrase, options = [], saving = fal
             type="button"
             disabled={!canExtendRight}
             onClick={onExtendRight}
-            aria-label="Extend selection to the next chunk"
-            title="Extend selection to the next chunk"
+            aria-label="Extend selection to the next chunk or mark"
+            title="Extend selection to the next chunk or mark"
             className={`${BTN} w-10 px-0 text-slate-300 bg-slate-800 border border-slate-700 hover:bg-slate-700`}
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>

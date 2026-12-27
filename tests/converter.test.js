@@ -810,7 +810,7 @@ const LOCKED = [{ id: 'g1', original: '青阳镇', translation: 'Thanh Dương t
     assert.strictEqual(bySource('林动').sourceEnd - bySource('林动').sourceStart, 2);
   });
 
-  await test('a selection can grow chunk by chunk over touching phrases on the same line only', () => {
+  await test('a selection can grow chunk by chunk on the same line only', () => {
     const converter = T.createConverter(detailLists());
     const [, para2] = readerText.paragraphsFromLines(converter.convertDetailed(DETAIL_TEXT));
     const [para1] = readerText.paragraphsFromLines(converter.convertDetailed(DETAIL_TEXT));
@@ -820,10 +820,13 @@ const LOCKED = [{ id: 'g1', original: '青阳镇', translation: 'Thanh Dương t
     const qing = idx(para1, '青阳镇');
     assert.strictEqual(readerText.canExtendPhrase(para1, lin, lin, 'left'), false, 'nothing before the first chunk');
     assert.strictEqual(readerText.canExtendPhrase(para1, lin, lin, 'right'), true);
-    assert.strictEqual(readerText.canExtendPhrase(para1, kan, qing, 'right'), false, 'punctuation stops the selection');
+    assert.strictEqual(readerText.canExtendPhrase(para1, kan, qing, 'right'), true, 'punctuation can be selected too');
     const tau = idx(para2, '走');
     const dai = idx(para2, '大');
-    assert.strictEqual(readerText.canExtendPhrase(para2, tau, tau, 'right'), false, 'a line break stops the selection');
+    let grown = { from: tau, to: tau };
+    for (let next = grown; next; next = readerText.extendPhrase(para2, grown, 'right')) grown = next;
+    assert.strictEqual(grown.to, tau, 'a line break stops the selection');
+    assert.strictEqual(readerText.phraseRange(para2, tau, tau, grown).source, '走."', 'after the marks at the end of its line');
     assert.strictEqual(readerText.canExtendPhrase(para2, dai, dai, 'left'), false);
   });
 
@@ -1083,7 +1086,7 @@ const LOCKED = [{ id: 'g1', original: '青阳镇', translation: 'Thanh Dương t
     const phrase = readerText.phraseRange(para, idx('他'), idx('大'));
     assert.strictEqual(phrase.source, '他的大', 'the selected Chinese includes the hidden character');
     assert.strictEqual(phrase.translation, 'Tha đại');
-    assert.strictEqual(readerText.canExtendPhrase(para, idx('笑'), idx('笑'), 'right'), false, 'punctuation still stops the selection');
+    assert.strictEqual(readerText.canExtendPhrase(para, idx('笑'), idx('笑'), 'right'), true, 'punctuation can be selected too');
     const saved = T.createConverter({ ...lists, names: [{ id: 's', original: phrase.source, translation: 'Saved' }] });
     assert.strictEqual(saved.convert('他的大笑'), 'Saved tiếu', 'the saved selection matches the text it came from');
   });
@@ -1099,6 +1102,64 @@ const LOCKED = [{ id: 'g1', original: '青阳镇', translation: 'Thanh Dương t
     assert(phrase, 'the chunks around the digits form one selection');
     const saved = T.createConverter({ hanViet: RULE_HV, names: [{ id: 's', original: phrase.source, translation: 'Saved' }] });
     assert.strictEqual(saved.convert('他走了3步'), 'Tha tẩu Saved', 'the saved selection matches the text it came from');
+  });
+
+  const DOT_HV = new Map([['伊', 'y'], ['恩', 'ân'], ['迪', 'địch'], ['特', 'đặc'], ['里', 'lý'], ['希', 'hy'], ['走', 'tẩu']]);
+  const dotLists = { hanViet: DOT_HV, names: [{ id: 'a', original: '伊恩', translation: 'Ian' }] };
+  const steps = (para, start, directions) => directions.reduce((sel, direction) => readerText.extendPhrase(para, sel, direction), start);
+  const rangeOf = (para, sel) => readerText.phraseRange(para, sel.from, sel.to, sel);
+
+  await test('the arrows select the dot in a foreign name, then the characters after it', () => {
+    ['伊恩 · 迪特里希走', '伊恩·迪特里希走', '伊恩・迪特里希走', '伊恩•迪特里希走'].forEach((line) => {
+      const dot = line.match(/[·・•]/)[0];
+      const [para] = readerText.paragraphsFromLines(T.createConverter(dotLists).convertDetailed(line));
+      const one = steps(para, { from: 0, to: 0 }, ['right']);
+      assert.strictEqual(rangeOf(para, one).source, `伊恩 ${dot}`, 'one press takes the dot');
+      assert.strictEqual(rangeOf(para, one).translation, `Ian ${dot}`);
+      const whole = rangeOf(para, steps(para, one, ['right', 'right', 'right', 'right']));
+      assert.deepStrictEqual(plain(whole), {
+        source: `伊恩 ${dot} 迪特里希`,
+        reading: `y ân ${dot} địch đặc lý hy`,
+        translation: `Ian ${dot} địch đặc lý hy`,
+        origin: 'selection'
+      });
+      const saved = T.createConverter({ ...dotLists, names: [...dotLists.names, { id: 'b', original: whole.source, translation: 'Ian Dietrich' }] });
+      assert.strictEqual(saved.convert(line), 'Ian Dietrich tẩu', 'the saved name matches the text it came from');
+    });
+  });
+
+  await test('the left arrow crosses the dot the same way', () => {
+    const [para] = readerText.paragraphsFromLines(T.createConverter(dotLists).convertDetailed('伊恩·迪特里希走'));
+    const one = steps(para, { from: 1, to: 4 }, ['left']);
+    assert.strictEqual(rangeOf(para, one).source, '· 迪特里希');
+    assert.strictEqual(rangeOf(para, one).translation, '· địch đặc lý hy');
+    const both = steps(para, one, ['left']);
+    assert.strictEqual(rangeOf(para, both).source, '伊恩 · 迪特里希');
+    assert.strictEqual(readerText.extendPhrase(para, both, 'left'), null, 'nothing before the line starts');
+  });
+
+  await test('the arrows take marks one kind at a time and Latin words whole, up to the ends of the line', () => {
+    const [para] = readerText.paragraphsFromLines(T.createConverter(dotLists).convertDetailed('《伊恩》，走……ABC'));
+    const title = steps(para, { from: 0, to: 0 }, ['left', 'right']);
+    assert.strictEqual(rangeOf(para, title).source, '《 伊恩 》', 'brackets without the comma after them');
+    assert.strictEqual(rangeOf(para, title).translation, '《 Ian 》');
+    assert.strictEqual(readerText.extendPhrase(para, title, 'left'), null);
+    const dots = steps(para, { from: 1, to: 1 }, ['right']);
+    assert.strictEqual(rangeOf(para, dots).source, '走...', 'a run of the same mark is one step');
+    const word = steps(para, dots, ['right']);
+    assert(/ABC$/.test(rangeOf(para, word).source), 'a Latin word is one step');
+    assert.strictEqual(readerText.extendPhrase(para, word, 'right'), null);
+  });
+
+  await test('editing the Chinese to a dotted name keeps single spaces in its reading', async () => {
+    const services = {
+      storage: { getNameList: async () => [] },
+      hanViet: { load: async () => DOT_HV },
+      dictionaries: { load: async () => null },
+      processors: { createConverter: () => ({}) }
+    };
+    const converter = await readerText.buildReaderConverter({ id: 'n1', nameList: [] }, services);
+    assert.strictEqual(converter.readingOf('伊恩 · 迪特'), 'y ân · địch đặc');
   });
 
   await test('an entry with an empty meaning hides those characters in conversion', () => {

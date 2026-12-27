@@ -98,7 +98,7 @@ export async function buildReaderConverter(novel, services, { onError } = {}) {
     return found.filter((meaning, i) => meaning && found.indexOf(meaning) === i);
   };
   const qtNamesOf = onlyFrom(qtNames);
-  const readingOf = (text) => Array.from(String(text || '')).map((ch) => (hanVietMap && hanVietMap.has(ch) ? hanVietMap.get(ch) : ch)).join(' ');
+  const readingOf = (text) => Array.from(String(text || '')).map((ch) => (hanVietMap && hanVietMap.has(ch) ? hanVietMap.get(ch) : ch)).join(' ').replace(/ {2,}/g, ' ');
   const finished = nowMs();
   const loadTimings = { total: finished - started, build: finished - buildStart, byName };
   return { ...converter, meaningsOf, qtNamesOf, readingOf, loadTimings };
@@ -150,42 +150,91 @@ export function phraseOptions(segment, meaningsOf) {
   return out;
 }
 
-function touching(a, b) {
-  if (!a || !b || a.line !== b.line || typeof a.sourceEnd !== 'number' || typeof b.sourceStart !== 'number') return false;
-  if (a.sourceEnd === b.sourceStart) return true;
-  if (typeof a.lineSource !== 'string' || a.sourceEnd > b.sourceStart) return false;
-  let k = a.sourceEnd;
-  while (k < b.sourceStart) {
-    const hidden = (a.hidden || []).find(([start]) => start === k);
-    if (hidden) {
-      k = hidden[1];
-    } else if (/\s/.test(a.lineSource[k])) {
-      k += 1;
-    } else {
-      return false;
-    }
-  }
-  return k === b.sourceStart;
+const SELECTION_STEP = /\s+|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}])+|(.)\1*/gsu;
+
+function sameLine(a, b) {
+  return !!a && !!b && a.line === b.line && typeof a.sourceEnd === 'number' && typeof b.sourceStart === 'number' && a.sourceEnd <= b.sourceStart
+    && (a.sourceEnd === b.sourceStart || typeof a.lineSource === 'string');
 }
 
-export function canExtendPhrase(paragraph, from, to, direction) {
+function visibleGap(segment, start, end) {
+  if (typeof segment.lineSource !== 'string') return '';
+  let out = '';
+  let k = start;
+  (segment.hidden || []).forEach(([from, to]) => {
+    if (from < k || to > end) return;
+    out += segment.lineSource.slice(k, from);
+    k = to;
+  });
+  return out + segment.lineSource.slice(k, end);
+}
+
+export function extendPhrase(paragraph, selection, direction) {
   const segments = paragraph && Array.isArray(paragraph.segments) ? paragraph.segments : [];
-  if (direction === 'left') return from > 0 && touching(segments[from - 1], segments[from]);
-  return to < segments.length - 1 && touching(segments[to], segments[to + 1]);
+  const { from, to } = selection;
+  const left = direction === 'left';
+  const edge = segments[left ? from : to];
+  if (!edge) return null;
+  const beside = segments[left ? from - 1 : to + 1];
+  const neighbour = (left ? sameLine(beside, edge) : sameLine(edge, beside)) ? beside : null;
+  const joined = () => (left ? { ...selection, from: from - 1, start: undefined } : { ...selection, to: to + 1, end: undefined });
+  const line = edge.lineSource;
+  if (typeof line !== 'string') return neighbour ? joined() : null;
+  const hidden = edge.hidden || [];
+  const limit = neighbour ? (left ? neighbour.sourceEnd : neighbour.sourceStart) : (left ? 0 : line.length);
+  let at = left ? selection.start ?? edge.sourceStart : selection.end ?? edge.sourceEnd;
+  while (at !== limit) {
+    const skipped = hidden.find((range) => range[left ? 1 : 0] === at);
+    if (skipped) at = skipped[left ? 0 : 1];
+    else if (/\s/.test(line[left ? at - 1 : at])) at += left ? -1 : 1;
+    else break;
+  }
+  if (at === limit) return neighbour ? joined() : null;
+  if (left) {
+    const lower = Math.max(limit, ...hidden.map((range) => range[1]).filter((end) => end < at));
+    return { ...selection, start: at - line.slice(lower, at).match(SELECTION_STEP).pop().length };
+  }
+  const upper = Math.min(limit, ...hidden.map((range) => range[0]).filter((start) => start > at));
+  return { ...selection, end: at + line.slice(at, upper).match(SELECTION_STEP)[0].length };
 }
 
-export function phraseRange(paragraph, from, to) {
+export function canExtendPhrase(paragraph, from, to, direction, edges = {}) {
+  return !!extendPhrase(paragraph, { start: edges.start, end: edges.end, from, to }, direction);
+}
+
+function shownEdge(text, at, marks, step) {
+  let k = at;
+  let left = marks.replace(/\s/g, '').length;
+  while (left > 0 && k + step >= 0 && k + step <= text.length) {
+    if (!/\s/.test(text[step > 0 ? k : k - 1])) left -= 1;
+    k += step;
+  }
+  return k;
+}
+
+export function phraseRange(paragraph, from, to, edges = {}) {
   const segments = paragraph && Array.isArray(paragraph.segments) ? paragraph.segments : [];
   if (from < 0 || to >= segments.length || from > to) return null;
-  if (from === to) return segments[from];
   const chunk = segments.slice(from, to + 1);
-  for (let k = 1; k < chunk.length; k++) if (!touching(chunk[k - 1], chunk[k])) return null;
+  const first = chunk[0];
+  const last = chunk[chunk.length - 1];
+  const start = edges.start ?? first.sourceStart;
+  const end = edges.end ?? last.sourceEnd;
+  if (from === to && start === first.sourceStart && end === last.sourceEnd) return first;
+  for (let k = 1; k < chunk.length; k++) if (!sameLine(chunk[k - 1], chunk[k])) return null;
+  const lead = visibleGap(first, start, first.sourceStart);
+  const tail = visibleGap(last, last.sourceEnd, end);
+  const reading = chunk.map((seg, k) => {
+    if (k === 0) return seg.reading;
+    const gap = visibleGap(seg, chunk[k - 1].sourceEnd, seg.sourceStart);
+    return (gap.trim() ? gap : ' ') + seg.reading;
+  }).join('');
   return {
-    source: typeof chunk[0].lineSource === 'string'
-      ? chunk[0].lineSource.slice(chunk[0].sourceStart, chunk[chunk.length - 1].sourceEnd)
+    source: typeof first.lineSource === 'string'
+      ? first.lineSource.slice(start, end)
       : chunk.map((seg) => seg.source).join(''),
-    reading: chunk.map((seg) => seg.reading).join(' '),
-    translation: paragraph.text.slice(chunk[0].start, chunk[chunk.length - 1].end),
+    reading: lead + reading + tail,
+    translation: paragraph.text.slice(shownEdge(paragraph.text, first.start, lead, -1), shownEdge(paragraph.text, last.end, tail, 1)),
     origin: 'selection'
   };
 }
